@@ -628,7 +628,7 @@ dialog.wide{max-width:min(1080px,96vw);width:min(1080px,96vw)}
   <div class="ruler top" aria-hidden="true"><svg id="rulerTop"></svg></div>
   <div class="ruler left" aria-hidden="true"><svg id="rulerLeft"></svg></div>
   <div class="canvas">
-    <svg id="plan" role="application" aria-label="Scott residence site plan. Use the tools to place plants and features."></svg>
+    <svg id="plan" role="application" aria-label="Site plan. Use the tools to place plants and features."></svg>
     <div class="zoom">
       <button class="btn" id="zIn" aria-label="Zoom in" title="Zoom in (Ctrl +)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <button class="btn" id="zOut" aria-label="Zoom out" title="Zoom out (Ctrl −)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
@@ -9039,8 +9039,8 @@ function numOr(v, min, max, def) {
 }
 /* Limits in here must be higher than anything the program lets people make: every start reads the saved design with this, too, and what is over a limit is lost. */
 function cleanState(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error("This file isn't a Scott Residence design file.");
-  if (!Array.isArray(raw.items)) throw new Error("This file doesn't have a list of design items, so it isn't a Scott Residence design file.");
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error("This file isn't a Verdant Studio design file.");
+  if (!Array.isArray(raw.items)) throw new Error("This file doesn't have a list of design items, so it isn't a Verdant Studio design file.");
   if (raw.items.length > 1e5) throw new Error('This file has too many items to open.');
   const st = blankState();
   const m = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};

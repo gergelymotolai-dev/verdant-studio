@@ -65,6 +65,7 @@ const named = (o, name) => (o === 1 ? name : Array.isArray(o) ? o.map((v) => nam
     await p.click('#bExport'); await p.waitForTimeout(250); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
     ok(await quiet(s) && !log.errs.length, `${what}: none of it becomes part of the page, in any panel or window ${(await p.evaluate(() => window.__in)).slice(0, 2).join(' ')}${log.errs.slice(0, 2).join(' ')}`);
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#bSave')]); ok(/^[a-z0-9-]+\.json$/.test(dl.suggestedFilename()), `${what}: the name of a saved file has letters and digits only: ${dl.suggestedFilename()}`);
+    if (site) { await p.file({ design: {} }); const said = (await p.textContent('#dlgBody')).replace(/\s+/g, ' '), plan = await p.getAttribute('#plan', 'aria-label'); ok(/isn't a Verdant Studio design file/.test(said) && !/Scott/i.test(said + plan), `${what}: a file that is no design is refused, and nothing there or in the name of the plan speaks of the lab: ${said.slice(18, 122)}`); await p.keyboard.press('Escape'); }
     await s.ctx.close();
   }));
 

@@ -369,8 +369,8 @@ function numOr(v, min, max, def) {
 }
 /* Limits in here must be higher than anything the program lets people make: every start reads the saved design with this, too, and what is over a limit is lost. */
 function cleanState(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error("This file isn't a Scott Residence design file.");
-  if (!Array.isArray(raw.items)) throw new Error("This file doesn't have a list of design items, so it isn't a Scott Residence design file.");
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error("This file isn't a Verdant Studio design file.");
+  if (!Array.isArray(raw.items)) throw new Error("This file doesn't have a list of design items, so it isn't a Verdant Studio design file.");
   if (raw.items.length > 1e5) throw new Error('This file has too many items to open.');
   const st = blankState();
   const m = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
