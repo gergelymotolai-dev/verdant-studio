@@ -336,7 +336,7 @@ function leavePlan() {
   let kept = planKept();
   try {
     if (!kept) { kept = setAside(JSON.parse(fullText(snapshot())), Date.now()); if (kept) projPending = null; }
-    else if (hIdx > 0 && there() !== projText) putAway(JSON.parse(fullText(snapshot())), uid(), Date.now());
+    else if (hIdx > 0 && there() !== projText && markIn(there()) !== markIn(projText)) putAway(JSON.parse(fullText(snapshot())), uid(), Date.now());   // a tab that only opened it wrote the same in other words
     projText = there();
   } catch (e) { kept = false; }
   storageFine();

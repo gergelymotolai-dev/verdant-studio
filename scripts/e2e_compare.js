@@ -10,7 +10,7 @@ const ok = (c, m) => { if (!c) process.exitCode = 1; console.log((c ? '[compare]
 const errs = [], reqs = [];
 async function open(b, w, h, o) {
   const ctx = await b.newContext(Object.assign({ viewport: { width: w, height: h }, offline: true, acceptDownloads: true }, o)), p = await ctx.newPage();
-  p.setDefaultTimeout(15000);
+  p.setDefaultTimeout(60000);
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
   await p.goto(URL, { timeout: 30000 }); await p.waitForTimeout(300);

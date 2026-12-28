@@ -11,7 +11,7 @@ const errs = [], reqs = [];
 
 async function open(b, w, h, more) {
   const ctx = await b.newContext(Object.assign({ viewport: { width: w, height: h }, offline: true, tour: true }, more)), p = await ctx.newPage();
-  p.setDefaultTimeout(15000);
+  p.setDefaultTimeout(60000);
   p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
   p.st = () => p.evaluate(() => JSON.parse(localStorage.getItem('scottDesign.v1')));

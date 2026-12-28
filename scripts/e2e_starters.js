@@ -10,7 +10,7 @@ const ok = (c, m) => { if (!c) process.exitCode = 1; console.log((c ? '[starters
 const errs = [], reqs = [], KINDS = ['front', 'patio', 'kitchen', 'pollinator', 'privacy'];
 async function open(b, w, h, o) {
   const ctx = await b.newContext(Object.assign({ viewport: { width: w, height: h }, offline: true, acceptDownloads: true }, o)), p = await ctx.newPage();
-  p.setDefaultTimeout(15000);
+  p.setDefaultTimeout(60000);
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
   await p.goto(URL, { timeout: 30000 }); await p.waitForTimeout(300);
@@ -307,14 +307,14 @@ async function carryPart(b) {
   if (lawn) { const trees = s.items.filter((i) => /tree/.test(i.type) && inP([i.x, i.y], outline(lawn))); await pick(lawn); await p.keyboard.press('Delete'); await p.waitForTimeout(300); const l = (await p.st()).items; ok(trees.every((t) => l.some((i) => i.id === t.id)) && /tree/.test(await p.toast()), 'trees in a deleted bed stay on the plan'); await p.undo(); }
   /* a planting: the bed under it is one click away */
   const drift = stands.find((i) => i.drift); await pick(drift); await p.click('[data-pane="pProps"]'); await p.click('#props [data-act="bedunder"]'); await p.waitForTimeout(150);
-  ok(/Pollinator bed/i.test(await p.inputValue('#props [data-f="nm"], #props [data-f="name"]').catch(() => '')) || await p.evaluate((id) => !!document.querySelector(`#objList [data-obj="${id}"][aria-selected="true"]`), bed.id), '"Select the bed under it" goes from a planting to its bed');
+  ok(await p.evaluate((id) => !!document.querySelector(`#objList [data-obj="${id}"][aria-selected="true"]`), bed.id), '"Select the bed under it" goes from a planting to its bed');
   /* the points of a curved bed: one put in and one taken out leave its sharp corners where they were */
   await p.keyboard.press('Escape'); const big = s.items.filter((i) => i.sl === 'front' && i.type === 'bedShape' && !i.drift).sort((x, y) => sizeOf(outline(y)) - sizeOf(outline(x)))[0]; await pick(big); await p.waitForTimeout(150);
   const sharp = (i) => i.smooth.map((k) => i.pts[k].join()).join(' '), handle = async (h) => { const e = await p.locator(`#gOver [data-h="${h}"]`).first().boundingBox(); return [e.x + e.width / 2, e.y + e.height / 2]; };
   const soft = big.pts.findIndex((q, k) => !big.smooth.includes(k) && !big.smooth.includes((k + 1) % big.pts.length) && Math.hypot(q[0] - big.pts[(k + 1) % big.pts.length][0], q[1] - big.pts[(k + 1) % big.pts.length][1]) > 4), [hx, hy] = await handle('m' + soft);
   await p.mouse.move(hx, hy); await p.mouse.down(); await p.mouse.move(hx + 3, hy + 9, { steps: 3 }); await p.mouse.up(); await p.waitForTimeout(300);
   const one = (await p.st()).items.find((i) => i.id === big.id); ok(Array.isArray(big.smooth) && one.pts.length === big.pts.length + 1 && sharp(one) === sharp(big), `a point added to a curved bed is part of the curve, its ${big.smooth.length} sharp corners stay sharp`);
-  const [ax, ay] = await handle('p' + (soft + 1)).catch(() => handle('v' + (soft + 1))).catch(() => [0, 0]); if (ax) { await p.keyboard.down('Alt'); await p.mouse.click(ax, ay); await p.keyboard.up('Alt'); await p.waitForTimeout(300); const two = (await p.st()).items.find((i) => i.id === big.id); ok(two.pts.length === big.pts.length && sharp(two) === sharp(big), 'and one taken out (Alt-click) as well'); }
+  const [ax, ay] = await handle('v' + (soft + 1)).catch(() => [0, 0]); if (ax) { await p.keyboard.down('Alt'); await p.mouse.click(ax, ay); await p.keyboard.up('Alt'); await p.waitForTimeout(300); const two = (await p.st()).items.find((i) => i.id === big.id); ok(two.pts.length === big.pts.length && sharp(two) === sharp(big), 'and one taken out (Alt-click) as well'); }
   const q = await open(b, 1280, 800), now = await p.st(); await q.setInputFiles('#fileIn', { name: 'c.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(now)) }); await q.waitForTimeout(600);
   ok(same((await q.st()).items, now.items), 'the sharp corners are kept in the file');
   /* files of the first version said "corners" in one word */

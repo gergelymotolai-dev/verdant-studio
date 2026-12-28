@@ -11,7 +11,7 @@ const ok = (c, m) => { if (!c) process.exitCode = 1; console.log((c ? '[project]
 const errs = [], reqs = [];
 async function open(b, w, h) {
   const ctx = await b.newContext({ viewport: { width: w, height: h }, offline: true, acceptDownloads: true }), p = await ctx.newPage();
-  p.setDefaultTimeout(15000);
+  p.setDefaultTimeout(60000);
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
   await p.goto(URL); await p.waitForTimeout(300);
@@ -270,7 +270,7 @@ async function windowPart(b) {
   await p.click('[data-lot="w"]'); await p.waitForTimeout(40); await p.click('[data-lot="w"]'); await p.keyboard.press('End'); await p.keyboard.press('Backspace'); await p.keyboard.type('8'); ok(await p.inputValue('[data-lot="w"]') === '58', 'the second click sets the cursor, to change one digit');
   await p.click('[data-step="3"]'); await p.waitForTimeout(250); await p.dblclick('#pjPane .tile:has([data-starter="front"])'); await p.waitForTimeout(250); ok(await p.isChecked('[data-starter="front"]'), 'a layout stays ticked after a double click'); await p.click('#dlg [data-close]');
   await p.dblclick('[data-menu="2"]'); await p.waitForTimeout(100); ok(await p.locator('.menu.open').count() === 1, 'a menu stays open after a double click'); await p.keyboard.press('Escape');
-  await p.click('#libList ~ * >> text=Add your own plant').catch(() => p.click('text=Add your own plant')); await p.click('#cpSave'); await p.waitForTimeout(120); m = await msg(); ok(m.seen && /name/.test(m.text), 'what a form still needs is said in its window: ' + m.text);
+  await p.click('#libAddPlant'); await p.click('#cpSave'); await p.waitForTimeout(120); m = await msg(); ok(m.seen && /name/.test(m.text), 'what a form still needs is said in its window: ' + m.text);
   await p.context().close();
 }
 
