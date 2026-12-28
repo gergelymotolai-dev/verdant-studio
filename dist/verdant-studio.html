@@ -8904,7 +8904,7 @@ let storageWarned = false, warnTimer = 0, warnText = '';
 function readIndex() { try { return JSON.parse(localStorage.getItem(INDEX_KEY) || '{}') || {}; } catch (e) { return {}; } }
 /* Every change saves the current design at once. Its copy in My designs (and the list entry) follows a moment
  * later, so a burst of edits writes the big copy once; `now` forces it (switching designs, closing the page). */
-let projPending = null, projTimer = 0;
+let projPending = null, projTimer = 0, projText = null;   // projText: the copy in My designs as this tab last knew it
 /* said once each time it happens, when the message that is there now has gone (“Opened …”), or after six seconds of messages. When another one takes its place before it can be read, it comes again. */
 function storageFull(e) {
   const why = e ? String(e.name) + e.message : '';
@@ -8946,7 +8946,7 @@ function flushProj() {
       idx[p.pid] = Object.assign(p.entry, { file, saved });
       localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
     }, p.pid);
-    projPending = null; if (p.ok) storageFine();
+    projPending = null; projText = p.text; if (p.ok) storageFine();
   } catch (e) { storageFull(e); }   // it is still pending: planKept tries it again
 }
 function autosave(s, now) {
@@ -8999,10 +8999,16 @@ function planKept() {
     return !projPending;
   } catch (e) { return false; }
 }
-/* Another design takes the place of the plan on the screen, which stays in My designs, moved there if need be. Returns whether it is there. */
+/* Another design takes the place of the plan on the screen, which stays in My designs, moved there if need be. When the same design is open in another tab as well and something was drawn in both, that place
+ * holds the version of the other tab by now: this one gets a place of its own. Returns whether it is there. */
 function leavePlan() {
+  const there = () => localStorage.getItem(PROJ_KEY(state.pid));
   let kept = planKept();
-  if (!kept) { kept = setAside(JSON.parse(fullText(snapshot())), Date.now()); if (kept) projPending = null; }
+  try {
+    if (!kept) { kept = setAside(JSON.parse(fullText(snapshot())), Date.now()); if (kept) projPending = null; }
+    else if (hIdx > 0 && there() !== projText) putAway(JSON.parse(fullText(snapshot())), uid(), Date.now());
+    projText = there();
+  } catch (e) { kept = false; }
   storageFine();
   return kept;
 }
