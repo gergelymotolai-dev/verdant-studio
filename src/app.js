@@ -293,13 +293,11 @@ function flushProj() {
     projPending = null; projText = p.text; if (p.ok) storageFine(); else older(pidIn(localStorage.getItem(STORE_KEY)) === p.pid ? '3' : '2');
   } catch (e) { if (!p.ok) older('1'); try { if (!readIndex()[p.pid]) localStorage.removeItem(PROJ_KEY(p.pid)); } catch (x) { /* nothing is kept here */ } storageFull(e); }   // a text without a line in the list would never be found again. It is still pending: planKept tries it again
 }
-function autosave(s, now, aside) {   // aside: only the copy in My designs
+function autosave(s, now) {
   const text = fullText(s);
   let ok = true;
-  if (!aside) {
-    try { store(() => localStorage.setItem(STORE_KEY, text)); older('0'); } catch (e) { ok = false; storageFull(e); if (!(older() > '1')) older('1'); }
-    planOk = ok;
-  }
+  try { store(() => localStorage.setItem(STORE_KEY, text)); older('0'); } catch (e) { ok = false; storageFull(e); if (!(older() > '1')) older('1'); }
+  planOk = ok;
   projPending = { pid: state.pid, text, ok, entry: { name: projName(), kind: isScott() ? 'scott' : state.site.pro ? 'pro' : 'custom', t: Date.now(), n: state.items.length, by: state.meta.name || '' } };
   if (now) flushProj(); else { clearTimeout(projTimer); projTimer = setTimeout(flushProj, 700); }
 }
@@ -346,12 +344,19 @@ function planKept() {
     return !projPending;
   } catch (e) { return false; }
 }
-/* The plan is written once more although nothing was drawn: there is a new mark beside it (saveDesign), or the next start would open a deleted design (showMine). Not over what another tab has drawn in the same
- * design since: this one may only have looked at it. Then the next start opens the version of the other tab. And when another tab has put a design of its own there for the next start, that one stays there */
+/* The plan is written once more although nothing was drawn: the next start would open a deleted design, or there is room for the plan on the screen now (showMine). Not over what another tab has drawn in the
+ * same design since: this one may only have looked at it. Then the next start opens the version of the other tab */
 function writeAgain() {
   let theirs = null, plan = null;
   try { plan = localStorage.getItem(STORE_KEY); if (!projPending) theirs = localStorage.getItem(PROJ_KEY(state.pid)); if (theirs === projText || markIn(theirs) === markIn(projText)) theirs = null; } catch (e) { theirs = null; }
-  if (theirs === null) autosave(snapshot(), true, planOk && plan !== null && pidIn(plan) !== state.pid); else if (plan === null) localStorage.setItem(STORE_KEY, theirs);
+  if (theirs === null) autosave(snapshot(), true); else if (plan === null) try { store(() => localStorage.setItem(STORE_KEY, theirs)); } catch (e) { /* no room: it is in My designs */ }
+}
+/* Save adds a mark to the plan. It goes where the storage has the very same plan already, for the next start and in My designs, when there is room for it. Nothing else changes: another tab may have drawn on in
+ * this design or in one of its own, and in a full storage each of these places can be the only one where something is */
+function noteSave(mark) {
+  const text = fullText(snapshot()), key = PROJ_KEY(state.pid), put = (k) => { const was = localStorage.getItem(k); if (was === null || markIn(was) !== mark) return false; localStorage.setItem(k, text); return true; };
+  try { put(STORE_KEY); } catch (e) { /* no room, or it cannot be read */ }
+  if (projPending) projPending.text = text; else try { if (put(key)) projText = text; } catch (e) { /* the same */ }
 }
 /* Another design takes the place of the plan on the screen, which stays in My designs, moved there if need be. When the same design is open in another tab as well and something was drawn in both, that place
  * holds the version of the other tab by now: this one gets a place of its own. Returns whether it is there. */
@@ -2904,8 +2909,10 @@ async function copyText(ta) {
 }
 async function saveDesign() {
   flush();
-  const mark = markIn(designJSON()).split('.').slice(1).join('');
-  if (saves.split(' ').pop() !== mark) { saves = [...saves.split(' '), mark].slice(-300).join(' ').trim(); writeAgain(); }   // the same plan as the last time: the same file. It is noted before the file goes out: until the answer comes, the page can crash or have another plan on the screen. One that is in no file does no harm
+  try {   // the same plan as the last time: the same file. It is noted before the file goes out: until the answer comes, the page can crash or have another plan on the screen. One that is in no file does no harm
+    const plan = markIn(designJSON()), mark = plan.split('.').slice(1).join('');
+    if (saves.split(' ').pop() !== mark) { saves = [...saves.split(' '), mark].slice(-300).join(' ').trim(); noteSave(plan); }
+  } catch (e) { /* whatever goes wrong with that: the file goes out. In a full storage it is all there is */ }
   const text = designJSON(), r = await saveBlob(slug() + '.json', new Blob([text], { type: 'application/json' }));
   if (r === 'saved') { inFile(text, 'saved'); toast('Design file saved'); } else if (r === 'declined') toast('Save canceled'); else jsonFallback(r === 'framed' ? FRAMED_NOTE : undefined);
 }

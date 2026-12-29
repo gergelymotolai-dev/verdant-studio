@@ -19,7 +19,7 @@ It is tested in Chrome, and Edge is built on the same engine. Firefox and Safari
 
 ### The program for Windows
 
-1. Download [**VerdantStudio.exe**](https://github.com/gergelymotolai-dev/verdant-studio/raw/main/dist/VerdantStudio.exe) (version 1.0.2, 2 MB, for 64-bit Windows 10 and 11).
+1. Download [**VerdantStudio.exe**](https://github.com/gergelymotolai-dev/verdant-studio/raw/main/dist/VerdantStudio.exe) (version 1.0.3, 2 MB, for 64-bit Windows 10 and 11).
 2. Double-click it. It opens in a window of its own; there is nothing to install.
 
 The file is new and has no paid signature, so you may see a warning first:

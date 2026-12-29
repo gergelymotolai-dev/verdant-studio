@@ -230,6 +230,23 @@ const named = (o, name) => (o === 1 ? name : Array.isArray(o) ? o.map((v) => nam
   });
 
   parts.push(async () => {
+    /* the same design in two tabs and hardly any room. Whatever goes wrong with the storage, Save gives a file: when there is no plan for the next start and none can be written */
+    const two = async (pid, before) => {
+      const s = await open(), { p, log } = s, len = () => p.evaluate(() => localStorage.getItem('scottDesign.v1').length), shrub = async (x) => { await p.bringToFront(); await p.keyboard.press('Escape'); await p.keyboard.press('k'); await p.mouse.move(x, 460); await p.mouse.click(x, 460); await p.waitForTimeout(1000); };
+      await p.file({ ...copy(LAB), pid, items: LAB.items.slice(0, 4) }); await p.waitForTimeout(1200); await shrub(660); const a = await len(); await shrub(720); const more = await len() - a;   // so much room does one more need
+      const q = await s.ctx.newPage(); q.on('pageerror', (e) => log.errs.push(String(e))); await q.goto('file://' + PAGE); await q.waitForTimeout(500); await q.waitForFunction(() => !localStorage.getItem('scottDesign.drawing')); await before(p, more); await shrub(780); return { s, p, q, log };   // the note of a page that is being drawn takes room, too
+    };
+    const saved = async (q) => { await q.bringToFront(); const [d] = await Promise.all([q.waitForEvent('download', { timeout: 20000 }).catch(() => null), q.click('#bSave')]); await q.waitForTimeout(300); return d ? JSON.parse(fs.readFileSync(await d.path(), 'utf8')).items.length : 0; };
+    const x = await two('pnoplan', async () => {}); await x.p.evaluate(() => localStorage.removeItem('scottDesign.v1')); await x.p.fill1(); const n = await saved(x.q), said = await x.q.textContent('#toast'); ok(n === 6 && said === 'Design file saved' && !x.log.errs.length, `no room and no plan for the next start: Save gives a file all the same (${n}, “${said}”) ${x.log.errs.slice(0, 2).join(' ')}`); await x.s.ctx.close();
+    /* room for one copy more, but not for two: what was drawn last is only in the plan of the next start, and Save in the other tab leaves it there */
+    const y = await two('ponce', async (p, more) => { await p.evaluate((k) => localStorage.setItem('room', 'x'.repeat(k)), Math.round(more * 1.6)); await p.fill1(); await p.evaluate(() => localStorage.removeItem('room')); }), kept = () => y.p.evaluate(() => ['scottDesign.v1', 'ldProject.ponce'].map((k) => JSON.parse(localStorage.getItem(k)).items.length).join());
+    const was = await kept(), m = await saved(y.q), now = await kept(); ok(was === '7,6' && m === 6 && now === '7,6' && !y.log.errs.length, `what was drawn last is only in the plan of the next start: Save in the other tab leaves it there (${was}; ${m} in the file; ${now}) ${y.log.errs.slice(0, 2).join(' ')}`); await y.s.ctx.close();
+    /* the same without room for the mark of that Save: the windows that ask whether the plan is kept (Open) leave it there, too */
+    const z = await two('pmark', async (p, more) => { await p.evaluate((k) => localStorage.setItem('room', 'x'.repeat(k)), more); await p.fill1(); await p.evaluate(() => localStorage.removeItem('room')); }), held = () => z.p.evaluate(() => ['scottDesign.v1', 'ldProject.pmark'].map((k) => JSON.parse(localStorage.getItem(k)).items.length).join());
+    const then = await held(), f = await saved(z.q); await z.q.click('#bOpen'); await z.q.waitForTimeout(300); await z.q.keyboard.press('Escape'); const after = await held(); ok(then === '7,6' && f === 6 && after === '7,6' && !z.log.errs.length, `nor does the Open window there after that (${then}; ${f} in the file; ${after}) ${z.log.errs.slice(0, 2).join(' ')}`); await z.s.ctx.close();
+  });
+
+  parts.push(async () => {
     /* the same design in two tabs: the one that was only looked at must not write its older state over what was drawn in the other */
     const s = await open(), { p, log } = s, yard = (n) => ({ ...copy(LAB), pid: 'ptabs', items: LAB.items.slice(0, n) }), n = () => p.evaluate(() => JSON.parse(localStorage.getItem('ldProject.ptabs')).items.length), all = () => p.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('ldProjects'))).map((k) => JSON.parse(localStorage.getItem('ldProject.' + k)).items.length).filter(Boolean).sort().join());
     await p.file(yard(4)); const q = await s.ctx.newPage(); q.on('pageerror', (e) => log.errs.push(String(e))); await q.goto('file://' + PAGE); await q.waitForTimeout(500); await p.bringToFront(); await p.draw(); await p.draw(); const a = await n(); await q.bringToFront();
@@ -355,7 +372,7 @@ const named = (o, name) => (o === 1 ? name : Array.isArray(o) ? o.map((v) => nam
     ok(now.items.find((i) => i.id === 'ring').pts.length === 700 && now.site.name === name && now.site.client === name && now.site.img.x === -2690.8 && now.site.img.w === 6701.5 && Object.keys(now.prices).length === 900 && !log.errs.length, 'and so are names of 80 letters, a photo that reaches far over a big lot, a lawn with 700 corners and 900 prices ' + log.errs.slice(0, 2).join(' ')); await s.ctx.close();
   });
 
-  await Promise.all([0, 1, 2].map(async () => { while (parts.length) await parts.shift()(); }));   // three at a time
+  await Promise.all(Array.from({ length: +process.env.AT_ONCE || 3 }, async () => { while (parts.length) await parts.shift()(); }));   // three at a time
 
   /* 5. a design that is too much for the browser: it is opened only after a question, and one that stopped the program does not come back at every start */
   {
