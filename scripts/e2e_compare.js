@@ -13,7 +13,7 @@ async function open(b, w, h, o) {
   p.setDefaultTimeout(60000);
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
-  await p.goto(URL, { timeout: 30000 }); await p.waitForTimeout(300);
+  await p.goto(URL, { timeout: 120000 }); await p.waitForTimeout(300);
   p.st = () => p.evaluate(() => JSON.parse(localStorage.getItem('scottDesign.v1')));
   p.menu = async (i, id) => { await p.click(`[data-menu="${i}"]`); await p.click(`.menu.open [data-m="${id}"]`); await p.waitForTimeout(500); };
   p.show = () => p.menu(2, 'vba');
@@ -46,7 +46,8 @@ function png(file) {
 
 (async () => {
   const b = await chromium.launch();
-  await Promise.all([windowPart(b), oldPart(b), groundPart(b), lawnPart(b), filesPart(b), labPart(b), smallPart(b)]);
+  const parts = [windowPart, oldPart, groundPart, lawnPart, filesPart, labPart, smallPart];
+  await Promise.all(Array.from({ length: +process.env.AT_ONCE || 3 }, async () => { while (parts.length) await parts.shift()(b); }));   // three at a time: a page with a big picture needs up to 800 MB
   ok(!errs.length, errs.length ? 'console errors: ' + errs.slice(0, 4).join(' | ') : 'no console errors');
   ok(!reqs.length, reqs.length ? 'network requests: ' + reqs.slice(0, 3).join(' ') : 'no network requests');
   await b.close();
@@ -216,7 +217,7 @@ async function filesPart(b) {
   const p = await open(b, 1440, 900);
   await p.project(['front', 'patio', 'kitchen', 'pollinator', 'privacy'], 'Garcia & Sons <Lot 7>');
   await p.show(); await p.keyboard.press('Home'); for (let i = 0; i < 5; i++) await p.keyboard.press('Shift+ArrowRight');
-  const save = async (id, file) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), p.click(id)]); await d.saveAs(D + file); return d.suggestedFilename(); };
+  const save = async (id, file) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 120000 }), p.click(id)]); await d.saveAs(D + file); return d.suggestedFilename(); };
   const n1 = await save('#baPng', 'compare.png'), I = png(D + 'compare.png');
   ok(n1 === 'garcia-sons-lot-7-before-after.png' && Math.max(I.w, I.h) >= 2400 && Math.max(I.w, I.h) < 2700, `Save picture: ${n1}, ${I.w}×${I.h}`);
   await p.waitForTimeout(150); ok(/Picture saved/.test(await p.textContent('#ba #toast, #toast')) && await p.isEnabled('#baPng'), 'the window says that it is saved');
@@ -226,7 +227,7 @@ async function filesPart(b) {
   const n2 = await save('#baPdf', 'compare.pdf'), pdf = fs.readFileSync(D + 'compare.pdf').toString('latin1'), mb = (pdf.match(/MediaBox\s*\[([^\]]+)\]/) || [0, ''])[1].trim().split(/\s+/).map(Number);
   ok(n2 === 'garcia-sons-lot-7-before-after.pdf' && Math.round(mb[2]) === 1224 && Math.round(mb[3]) === 792 && (pdf.match(/\/Type\s*\/Page\b/g) || []).length === 1, `Save PDF: one 17 × 11 in page (${mb[2]} × ${mb[3]} pt)`);
   /* where files can't be saved the picture comes in a window of its own, above this one, and so do its messages */
-  await p.evaluate(() => { window.claude = {}; }); await p.click('#baPng'); await p.waitForSelector('#bJsonFb', { timeout: 30000 }); await p.click('#bJsonFb'); await p.click('#bCopy'); await p.waitForTimeout(150);
+  await p.evaluate(() => { window.claude = {}; }); await p.click('#baPng'); await p.waitForSelector('#bJsonFb', { timeout: 120000 }); await p.click('#bJsonFb'); await p.click('#bCopy'); await p.waitForTimeout(150);
   const cp = await p.evaluate(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(); t.style.pointerEvents = 'auto'; const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); t.style.pointerEvents = ''; return { text: t.textContent, seen: t.classList.contains('show') && top === t }; });
   ok(cp.seen && /Copied|copy it/.test(cp.text), 'a message can be seen above two open windows: ' + JSON.stringify(cp)); await p.click('#dlg [data-close]'); await p.waitForTimeout(100); await p.evaluate(() => { delete window.claude; });
   ok(await p.isOpen() && await p.evaluate(() => !!document.getElementById('toast').closest('#ba')), 'and stays in view when the upper one closes');

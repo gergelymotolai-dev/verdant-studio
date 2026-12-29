@@ -28,17 +28,20 @@ const FILE = 'file://' + path.resolve(__dirname, '../dist/verdant-studio.html');
   // 2. the plan has a fixed pixel size; a zoom gesture slides it on the GPU, then redraws sharp
   let v0 = await plan();
   ok(/px$/.test(v0.w) && /px$/.test(v0.h) && !v0.tr, 'the plan has a fixed pixel size and no pending transform');
+  /* what it looked like while it moved: 0.14 s later it is drawn sharp again, and a busy computer takes longer than that to look */
+  await p.evaluate(() => { const s = document.getElementById('plan'); new MutationObserver(() => { if (s.style.transform) window.slid = { tr: s.style.transform, vb: s.getAttribute('viewBox') }; }).observe(s, { attributes: true, attributeFilter: ['style'] }); });
+  const slid = () => p.evaluate(() => { const was = window.slid || { tr: '', vb: '' }; window.slid = null; return was; });
   const box = await (await p.$('.canvas')).boundingBox();
   await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await p.keyboard.down('Control'); await p.mouse.wheel(0, -200); await p.keyboard.up('Control');
-  const live = await plan();
+  const live = await slid();
   ok(/scale\(/.test(live.tr) && live.vb === v0.vb, 'zooming moves the drawn plan with a transform (no redraw mid-gesture)');
   await p.waitForTimeout(400);
   let v1 = await plan();
   ok(!v1.tr && v1.vb !== v0.vb, 'the plan is redrawn sharp when the gesture pauses');
   await p.keyboard.press('h');
   await p.mouse.down(); await p.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 30, { steps: 4 });
-  const panning = await plan();
+  const panning = await slid();
   ok(/translate\(/.test(panning.tr) && panning.vb === v1.vb, 'panning slides the drawn plan');
   await p.mouse.up(); await p.waitForTimeout(100);
   const panned = await plan();

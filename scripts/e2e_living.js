@@ -208,6 +208,19 @@ const FILE = 'file://' + path.resolve(__dirname, '../dist/verdant-studio.html');
     ok(k.n >= 28 && k.cols === 2 && k.small > 4.2 && k.right < 1009 && k.low < 1468 && !k.on.length && k.edge === 1, `the key of the sheet with ${k.n / 2} materials: ${k.cols} columns, letters of ${k.small.toFixed(1)} points, nothing on top of anything else ${k.on.slice(0, 3).join(', ')}`);
     await q.context().close();
   }
+
+  // 8. one of everything in the three drawing styles. What fails to draw becomes a red box (safeDraw), and the page only writes a warning
+  {
+    const q = await (await b.newContext({ viewport: { width: 1440, height: 900 }, offline: true })).newPage(), lost = new Set(); q.on('pageerror', (e) => errs.push(String(e))); q.on('console', (m) => { if (/^Could not draw/.test(m.text())) lost.add(m.text().split(' ')[3]); });
+    const lines = 'path fence stream lights wall arrow trellis dim callout wire pipe'.split(' '), shapes = 'bedShape lawnShape ground paveShape pondShape building poolShape drip'.split(' ');
+    const all = [...lines, ...shapes, ...('dtree etree bshrub dshrub birdbath spray rotor perennial annual groundcover patio deck shed stairs gate veg wood lawn bubble table_round table_rect sofa sectional chair lounge bench umbrella pergola grill kitchen firepit firetable pool pool_kidney hottub playset ' +
+      'swing sandbox trampoline sqfoot trough herbspiral keyhole threesis container gpumpkin arbor beehive beehotel puddler hoophouse coldframe potting compost rainbarrel spigot classroom sign marker plight spot flood well steplight xfmr valve timer backflow label').split(' ')];
+    const items = all.map((type, i) => { const x = 10 + (i % 10) * 15, y = 10 + Math.floor(i / 10) * 15; return Object.assign({ id: 'n' + i, type }, lines.includes(type) ? { pts: [[x - 5, y + 2], [x, y - 2], [x + 5, y + 3]] } : shapes.includes(type) ? { pts: [[x - 5, y - 4], [x + 5, y - 5], [x + 6, y + 4], [x - 6, y + 3]] } : { x, y }); });
+    await q.goto(FILE); await q.waitForTimeout(300); await q.setInputFiles('#fileIn', { name: 'all.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ version: 3, pid: 'all', meta: { name: 'Pat', section: '', date: '' }, wants: [], site: { kind: 'custom', name: 'All', client: '', w: 160, h: 140, street: 'bottom', north: 0 }, items })) }); await q.waitForTimeout(700);
+    ok((await q.evaluate(() => JSON.parse(localStorage.getItem('scottDesign.v1')).items.length)) === all.length, `a plan with one of everything opens (${all.length} things)`);
+    for (const style of ['color', 'bw', 'render']) { await q.click(`#styleSeg [data-style="${style}"]`); await q.waitForTimeout(700); const red = await q.evaluate(() => document.querySelectorAll('#plan rect[stroke="#B23A2B"][stroke-dasharray="0.6 0.4"]').length); ok(!red && !lost.size, `and all of it can be drawn (${style}): ${red} red boxes ${[...lost].join(', ')}`); lost.clear(); }
+    await q.context().close();
+  }
   ok(errs.length === 0, 'no console errors ' + errs.join(' | '));
   await b.close();
 })();

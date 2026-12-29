@@ -314,7 +314,7 @@ function proProps(it, dis) {
   }
   if (it.type === 'pipe') h += `<label class="check" style="margin-bottom:8px"><input type="checkbox" data-f="pmain" ${it.main ? 'checked' : ''}${dis}> Main line (always under pressure)</label>`;
   if (IRR_T[it.type]) h += note(esc(t.tip));
-  if (it.type === 'drip') h += note(`${Math.round(areaOf(it)).toLocaleString()} sq ft watered by drip line: best for beds, vegetables and shrubs. It puts water at the roots and keeps leaves dry.`);
+  if (it.type === 'drip') h += note(`${Math.round(areaOf(it)).toLocaleString('en-US')} sq ft watered by drip line: best for beds, vegetables and shrubs. It puts water at the roots and keeps leaves dry.`);
   if (it.grp) h += note('Part of a group: it moves and selects with the rest. Arrange → Ungroup to separate.');
   return h;
 }
@@ -459,7 +459,7 @@ const MAT_PRICE = [[/^mulch$/, 48, 'cu yd'], [/^edge-wood/, 16], [/^edge-stone/,
   [/^trellis-posts/, 28], [/^trellis-crop/, 16], [/^trellis-/, 6], [/^wire$/, 0.9], [/^pipe-main/, 3.2], [/^pipe-lat/, 2.4], [/^head-rotor/, 38], [/^head-spray/, 22], [/^drip$/, 1.1]];
 const FURN_PRICE = { table_round: 900, table_rect: 1400, sofa: 1200, sectional: 2400, chair: 350, lounge: 400, bench: 320, umbrella: 280, playset: 2200, swing: 650, sandbox: 180, trampoline: 500, plight: 85, spot: 95, flood: 120, well: 130, steplight: 60, xfmr: 320, valve: 140, timer: 260, backflow: 420, firepit: 900, firetable: 1400, grill: 800, kitchen: 9500, pergola: 5200, hottub: 7500,
   sqfoot: 140, trough: 260, herbspiral: 350, keyhole: 420, threesis: 25, container: 60, gpumpkin: 150, arbor: 180, beehive: 320, beehotel: 45, puddler: 40, hoophouse: 2400, coldframe: 220, potting: 280, compost: 380, rainbarrel: 130, spigot: 180, classroom: 6500, sign: 250, marker: 35 };
-const money = (v) => '$' + (Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const money = (v) => '$' + (Math.round(v * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
 function estimate() {
   const { plants, mats } = takeoff(), P = state.prices || {}, E = Object.assign({ labor: 50, tax: 9, fee: 0 }, state.est || {}), rows = [];
   const add = (key, grp, name, sub, qty, unit, def) => { const price = P[key] !== undefined ? P[key] : def; rows.push({ key, grp, name, sub, qty, unit, def, price, own: P[key] !== undefined, total: qty * price }); };
@@ -483,7 +483,7 @@ function renderCost() {
   let h = '<table class="sched cost"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Each $</th><th style="text-align:right">Total</th></tr></thead><tbody>', g = '';
   for (const r of e.rows) {
     if (r.grp !== g) { g = r.grp; h += `<tr class="grp"><td colspan="4">${g}</td></tr>`; }
-    h += `<tr><td>${esc(r.name)}${r.sub ? `<i>${esc(r.sub)}</i>` : ''}</td><td class="n q">${r.qty.toLocaleString()} <small>${r.unit}</small></td><td class="n"><input type="number" data-price="${esc(r.key)}" value="${r.price}" min="0" step="0.5" aria-label="Price of ${esc(r.name)} per ${r.unit}"${r.own ? ' class="own"' : ''}></td><td class="n">${money(r.total)}</td></tr>`;
+    h += `<tr><td>${esc(r.name)}${r.sub ? `<i>${esc(r.sub)}</i>` : ''}</td><td class="n q">${r.qty.toLocaleString('en-US')} <small>${r.unit}</small></td><td class="n"><input type="number" data-price="${esc(r.key)}" value="${r.price}" min="0" step="0.5" aria-label="Price of ${esc(r.name)} per ${r.unit}"${r.own ? ' class="own"' : ''}></td><td class="n">${money(r.total)}</td></tr>`;
   }
   const pct = (k, label, val) => `<tr><td colspan="2">${label}</td><td class="n"><input type="number" data-est="${k}" value="${e.E[k]}" min="0" step="${k === 'fee' ? 25 : 0.5}" aria-label="${label}"></td><td class="n">${money(val)}</td></tr>`;
   h += `<tr class="grp"><td colspan="4">Totals</td></tr><tr><td colspan="3">Plants and materials</td><td class="n">${money(e.sub)}</td></tr>` + pct('labor', 'Installation labor, % of the above', e.labor) + pct('tax', 'Sales tax, %', e.tax) + pct('fee', 'Design fee, $', e.fee) +
@@ -572,7 +572,7 @@ function proposalPages() {
         if (r.head) { s += hd(54, y, r.head.toUpperCase(), 10, `fill="${GREEN}" letter-spacing="0.1em" font-weight="700"`); }
         else {
           const nm = r.name.length > 46 ? r.name.slice(0, 45) + '…' : r.name;
-          s += tx(54, y, nm, 11.5, 'fill="#1A1A1A"') + (r.sub ? tx(54 + Math.min(300, nm.length * 6.1 + 8), y, r.sub, 10, 'fill="#6A6F66"') : '') + tx(520, y, `${r.qty.toLocaleString()} ${r.unit}`, 11.5, 'fill="#1A1A1A" text-anchor="end"') + tx(650, y, money(r.price), 11.5, 'fill="#1A1A1A" text-anchor="end"') + tx(W - 54, y, money(r.total), 11.5, 'fill="#1A1A1A" text-anchor="end" font-weight="600"');
+          s += tx(54, y, nm, 11.5, 'fill="#1A1A1A"') + (r.sub ? tx(54 + Math.min(300, nm.length * 6.1 + 8), y, r.sub, 10, 'fill="#6A6F66"') : '') + tx(520, y, `${r.qty.toLocaleString('en-US')} ${r.unit}`, 11.5, 'fill="#1A1A1A" text-anchor="end"') + tx(650, y, money(r.price), 11.5, 'fill="#1A1A1A" text-anchor="end"') + tx(W - 54, y, money(r.total), 11.5, 'fill="#1A1A1A" text-anchor="end" font-weight="600"');
           s += `<line x1="48" y1="${y + 5}" x2="${W - 48}" y2="${y + 5}" stroke="#E3E5DD"/>`;
         }
         y += 17.5;

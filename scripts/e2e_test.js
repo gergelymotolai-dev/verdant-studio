@@ -14,7 +14,7 @@ async function run(w, h, tag) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, acceptDownloads: true, hasTouch: w < 500, offline: true });  // like a USB drive: no network
   let netReqs = 0;
   ctx.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) netReqs++; });
-  const page = await ctx.newPage();
+  ctx.setDefaultTimeout(180000); const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error' && true) errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -118,7 +118,7 @@ async function run(w, h, tag) {
     await press('Control+c'); await press('Control+v');
     ok((await count()) > n0, 'copy and paste');
     const apart = async () => { const e = (await items()).filter((i) => !old.has(i.id)).map((i) => (i.pts ? Math.min(...i.pts.map((q) => q[0])) : i.x - (i.r || i.w / 2))); return e.length > 1 ? Math.max(...e) - Math.min(...e) : NaN; }, was = await apart();   // a fence counts from its middle, so half a foot is nothing
-    await page.click('[data-align="left"]'); await page.waitForTimeout(400); const now = await apart();
+    await page.click('[data-align="left"]'); let now; for (let i = 0; i < 25 && !(now < 0.5); i++) { await page.waitForTimeout(200); now = await apart(); }
     ok(was > 1 && now < 0.5, `align left: what was pasted began ${was.toFixed(1)} ft apart and begins on one line now`);
     await press('Control+z'); await press('Control+z');
     await click(46, 80);
@@ -160,9 +160,9 @@ async function run(w, h, tag) {
     for (const [label, [, , want]] of Object.entries(spots)) { const got = (txt.match(new RegExp(`“${label}”: the trunk is only ([\\d.]+(?: ft from the side of)?)(?: ft from)? the house\\. Keep trees 15–20 ft from the side and 12–15 ft from a corner\\.`)) || [])[1] || ''; ok(got === want, `trunk ${label}: ${got ? 'only ' + got : 'fine'}${got === want ? '' : ', should be ' + (want || 'fine')}`); }
   }
   await page.click('#bClear'); await page.click('#bClearYes');
-  await tool('etree'); await click(20, 6); await press('Escape');
+  await tool('etree'); await click(20, 6); await click(24, 94); await press('Escape');
   txt = await check();
-  ok(/overhead power line/.test(txt), 'tree under power line flagged');
+  ok(/overhead power line/.test(txt) && /sits on the driveway/.test(txt), 'tree under power line flagged, and one on the driveway');
   await page.click('#bClear'); await page.click('#bClearYes');
   await tool('dtree'); await click(20, 24); await press('Escape');
   await tool('patio'); await click(64, 30);
@@ -197,8 +197,9 @@ async function run(w, h, tag) {
   const head = fs.readFileSync(`${OUT}/${tag}-sheet.pdf`).subarray(0, 5).toString();
   ok(head === '%PDF-' && fs.statSync(`${OUT}/${tag}-sheet.pdf`).size > 50000, 'PDF exported offline');
   ok(netReqs === 0, `no network requests (${netReqs})`);
-  require('child_process').execFileSync('python3', [path.join(__dirname, 'build.py'), OUT]); ok(fs.readFileSync(path.join(OUT, 'verdant-studio.html')).equals(fs.readFileSync(FILE.slice(7))), 'dist/verdant-studio.html is made from the sources in src/ (if not: python3 scripts/build.py)');
+  require('child_process').execFileSync(process.platform === 'win32' ? 'python' : 'python3', [path.join(__dirname, 'build.py'), OUT]); ok(fs.readFileSync(path.join(OUT, 'verdant-studio.html')).equals(fs.readFileSync(FILE.slice(7))), 'dist/verdant-studio.html is made from the sources in src/ (if not: python3 scripts/build.py)');
   ok(fs.readFileSync(EXE).includes(fs.readFileSync(FILE.slice(7))), 'dist/VerdantStudio.exe holds the same page (if not: python3 scripts/build_exe.py)');
+  const V = /^VERSION = "(.+)"/m.exec(fs.readFileSync(path.join(__dirname, 'build_exe.py'), 'utf8'))[1]; ok(fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8').includes(`(version ${V}, `), `README.md names the version of the program (${V})`);
   ok(errors.length === 0, 'no console errors ' + errors.join(' | '));
   await browser.close();
 }

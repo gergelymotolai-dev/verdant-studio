@@ -614,7 +614,14 @@ function slideDoor(it, i, p) {
 }
 /* doors keep their place when a corner is added to a wall or taken away */
 function doorsAfterAdd(it, i, t) { for (const d of it.doors || []) { if (d.e > i) d.e++; else if (d.e === i) { if (d.t > t) { d.e++; d.t = (d.t - t) / Math.max(0.01, 1 - t); } else d.t /= Math.max(0.01, t); d.t = clamp(d.t, 0, 1); } } }
-function doorsAfterCut(it, i) { const N = it.pts.length; for (const d of it.doors || []) { if (d.e >= i) d.e = (d.e - 1 + N) % N; } }
+function doorsAfterCut(it, i, was) {   // was: the corners before. Two walls have become one, and their doors keep their place on it
+  const N = it.pts.length, m = (i - 1 + N) % N, a = it.pts[m], b = it.pts[(m + 1) % N], L2 = dist(a, b) ** 2 || 1;
+  for (const d of it.doors || []) {
+    const p = was[d.e], q = was[(d.e + 1) % was.length], x = p[0] + (q[0] - p[0]) * d.t, y = p[1] + (q[1] - p[1]) * d.t;
+    if (d.e >= i) d.e = (d.e - 1 + N) % N;
+    if (d.e === m) d.t = Math.round(clamp(((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / L2, 0, 1) * 1000) / 1000;
+  }
+}
 function buildingEvent(e) {
   const it = single(), el = e.target;
   if (!it || it.type !== 'building' || it.locked) return;

@@ -27,7 +27,7 @@ async function open(b, w, h, more) {
   });
   p.go = async (what) => { await p[more && more.hasTouch ? 'tap' : 'click'](`.tournav [data-tour="${what || 'next'}"]`); await p.waitForTimeout(60); return p.tour(); };
   p.done = async () => { for (let i = 0; i < 20; i++) { const t = await p.tour(); if (t && t.done) return t; await p.waitForTimeout(60); } return p.tour(); };
-  await p.goto(APP, { timeout: 30000 }); await p.waitForTimeout(400);
+  await p.goto(APP, { timeout: 120000 }); await p.waitForTimeout(400);
   return p;
 }
 const inside = (q, w, h) => q.x >= 0 && q.y >= 0 && q.r <= w + 0.5 && q.b <= h + 0.5;

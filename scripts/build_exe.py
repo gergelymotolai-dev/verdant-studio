@@ -8,7 +8,7 @@ from nuget.org at the first run and stays in windows/work/. The same source, com
 """
 import hashlib, io, os, pathlib, re, shutil, struct, subprocess, sys, urllib.request, zipfile
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 SDK = "1.0.2045.28"   # any newer one works as well; what the program uses has not changed since
 SDK_URL = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{SDK}/microsoft.web.webview2.{SDK}.nupkg"
 HEADER_SHA = "c9d565d677e2464ff437eea64134275172036b7f6f1661cb0a32f149916a458d"

@@ -195,6 +195,8 @@ const FILE = 'file://' + path.resolve(__dirname, '../dist/verdant-studio.html');
   const total = async () => parseFloat((await p.textContent('#cost tr.tot td.n')).replace(/[$,]/g, ''));
   const t0 = await total();
   ok(await p.inputValue('#cost [data-price="p:acru"]') === '285' && t0 > 1000, 'starting prices are filled in (red maple $285), total ' + t0);
+  { const g = await (await b.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, locale: 'de-DE' })).newPage(); await g.goto(FILE); await g.setInputFiles('#fileIn', { name: 'yard.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(await saved())) }); await g.waitForTimeout(700); await g.click('[data-pane="pCost"]'); await g.waitForTimeout(300);
+    const sum = async (q) => (await q.textContent('#cost tr.tot')).trim(), [here, there] = [await sum(p), await sum(g)]; ok(there === here && /,\d{3}/.test(here), `in a browser that speaks another language the money looks the same (${here}, and there ${there})`); await g.context().close(); }
   await p.fill('#cost [data-price="p:acru"]', '400'); await p.press('#cost [data-price="p:acru"]', 'Tab'); await p.waitForTimeout(400);
   let s = await saved();
   const t1 = await total();

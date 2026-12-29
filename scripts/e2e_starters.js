@@ -10,7 +10,7 @@ const ok = (c, m) => { if (!c) process.exitCode = 1; console.log((c ? '[starters
 const errs = [], reqs = [], KINDS = ['front', 'patio', 'kitchen', 'pollinator', 'privacy'];
 async function open(b, w, h, o) {
   const ctx = await b.newContext(Object.assign({ viewport: { width: w, height: h }, offline: true, acceptDownloads: true }, o)), p = await ctx.newPage();
-  p.setDefaultTimeout(60000);
+  p.setDefaultTimeout(180000);   // twelve pages are opened at once
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
   await p.goto(URL); await p.waitForTimeout(300);
@@ -77,7 +77,8 @@ function ways(s, c) {
 
 (async () => {
   const b = await chromium.launch();
-  await Promise.all([setupPart(b), dialogPart(b), fitPart(b, 0), fitPart(b, 1), nativePart(b), editPart(b), smallPart(b), labPart(b), wayPart(b), carryPart(b), refitPart(b), rulesPart(b)]);
+  const parts = [setupPart, dialogPart, (x) => fitPart(x, 0), (x) => fitPart(x, 1), nativePart, editPart, smallPart, labPart, wayPart, carryPart, refitPart, rulesPart];
+  await Promise.all(Array.from({ length: +process.env.AT_ONCE || 4 }, async () => { while (parts.length) await parts.shift()(b); }));   // four at a time. All twelve together would need about 5 GB of memory; AT_ONCE=2 where there is very little
   ok(!errs.length, errs.length ? 'console errors: ' + errs.slice(0, 4).join(' | ') : 'no console errors');
   ok(!reqs.length, reqs.length ? 'network requests: ' + reqs.slice(0, 3).join(' ') : 'no network requests');
   await b.close();

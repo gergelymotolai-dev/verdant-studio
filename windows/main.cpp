@@ -28,7 +28,7 @@ static const wchar_t WEBVIEW2[] = L"https://developer.microsoft.com/microsoft-ed
 static const COLORREF DARK = RGB(0x1C, 0x1D, 0x1B), LIGHT = RGB(0xE6, 0xE7, 0xE1), MUTED = RGB(0xA9, 0xAC, 0xA2);   // --chrome, --text and --muted of the page
 static const GUID SAVES = { 0x6f1d8a52, 0x3c0b, 0x4e57, { 0x9a, 0x64, 0x21, 0xd7, 0x5e, 0x0c, 0xb3, 0x18 } };   // under this Windows remembers the last folder, whatever the .exe is called
 enum { ICON = 1, PAGE, SHELL, PARTS, STARTING };   // resources, see app.rc
-enum { WM_READY = WM_APP + 1, WM_FAILED, WM_NEXT, WM_FOCUS, WM_FINISH, WM_OVER };   // everything that shows a window or takes the engine down waits for the message loop: never from inside one of its events
+enum { WM_READY = WM_APP + 1, WM_FAILED, WM_NEXT, WM_FOCUS, WM_FINISH, WM_STAY, WM_OVER };   // everything that shows a window or takes the engine down waits for the message loop: never from inside one of its events
 enum { T_SLOW = 1, T_AGAIN, T_CLOSE, T_OVER, T_KEEP };   // windows/test/run.js moves the first one on
 static const ULONG_PTR OPEN_FILE = 0x5644;   // WM_COPYDATA from a second start: the file to open, or nothing
 
@@ -127,6 +127,7 @@ static std::wstring store, version;                // %LOCALAPPDATA%\Verdant Stu
 static bool fresh;                                 // that folder was not there before: the first start here
 static std::wstring toOpen;                        // a design file from the command line, a drop on the .exe or a second start; several with a | between
 static std::map<int, std::string> given; static int givenNo;   // its bytes, handed to the page under /open/<number>, once
+static std::map<int, std::wstring> origins;        // where these lie: the page says “opened <number>” when one is on the screen
 struct File { std::wstring name, design; std::string bytes; unsigned long long size = 0; bool copy = false, bad = false, whole = false; };   // design: the number of the design that it was made from
 static File coming, toSave, toKeep;                // the one that comes from the page piece by piece; the one that waits for the Save window; the copy of all designs
 static std::map<std::wstring, std::wstring> chosen;   // a design and the name the page offers for it -> the file it was saved to the last time; a design without a name -> the file it was opened from after that
@@ -135,6 +136,7 @@ static bool forgetful, wipes, roams;               // the computer may throw the
 static DWORD locked;                               // why the program cannot write into its folder; 0 when it can
 static bool ending, safe;                          // Windows is shutting down. Its engine may go at any moment, and that is no reason to begin anew; the page has written everything
 static bool closing, wantClose;                    // the window is about to close; it closes as soon as the file is written
+static ULONGLONG pressed;                          // when X was pressed for that
 static bool unkept, brief;                         // the last copy of the designs found no room on the disk; the page had none for the plan that is on the screen
 static bool afloat;                                // the page crashed while there was no room: what it takes for safe since then may be in the engine's memory only
 static std::wstring loose;                         // the names of the designs that would be lost with the end of the program, and are in no file yet
@@ -205,7 +207,7 @@ template <class F> static DWORD aside(F work, const wchar_t *hint) {
   if (!h) return work();
   busy++;
   wait(h, 700);
-  while (WaitForSingleObject(h, 0) == WAIT_TIMEOUT && IsWindow(win)) { if (*hint) tell(hint); wait(h, 2400); }   // again and again: shell.js takes the line away after about as long
+  while (WaitForSingleObject(h, 0) == WAIT_TIMEOUT && IsWindow(win)) { if (*hint) tell(wantClose ? L"hint It closes as soon as this is done" : hint); wait(h, 2000); }   // again and again: shell.js takes the line away a little later
   WaitForSingleObject(h, INFINITE);
   busy--;
   CloseHandle(h);
@@ -338,6 +340,32 @@ static std::string designIn(const std::string &t) {
   size_t a = t.find("\"pid\""), b = a == std::string::npos ? a : t.find('"', a + 5), c = b == std::string::npos ? b : t.find('"', b + 1);
   return c == std::string::npos ? "" : t.substr(b + 1, c - b - 1);
 }
+/* The marks of the saves that the design in a file goes back to, the one of this file last. The page puts them there (`saves` in src/app.js). A file from before 1.0.2 has none: its bytes give one, and the page
+ * notes the same when it opens such a file (`fileMark`) */
+static std::string savesIn(const std::string &t) {
+  size_t a = t.find("\"saves\":"), b = a == std::string::npos ? a : t.find('"', a + 8), c = b == std::string::npos ? b : t.find('"', b + 1);
+  if (c != std::string::npos) return t.substr(b + 1, c - b - 1);
+  unsigned x = 2166136261u, y = 5381; char mark[20];
+  for (unsigned char q : t) { x = (x ^ q) * 16777619u; y = y * 33 ^ q; }
+  snprintf(mark, sizeof mark, "%08x%08x", x, y);
+  return mark;
+}
+/* What would be lost when `now` takes the place of `was`? 0: nothing, that one is a version from before, and this plan was drawn on from it. 1: something in this design that the plan does not have. It was drawn
+ * on at another computer and not opened here, or the plan is an older one itself, because there was no room for the last one in the page. The plan can also come from the time before 1.0.2 and have no marks: then
+ * nobody can tell. 2: another design */
+static int lost(const std::string &was, const std::string &now) {
+  auto number = [](const std::string &t) { std::string d = designIn(t); while (!d.empty() && d.back() == '_') d.pop_back(); return d; };   // with a “_”: the page had no room for two versions of it (keepOther in src/app.js)
+  std::string mine = " " + savesIn(now) + " ", its = savesIn(was), id = number(now), there = number(was);
+  if (id.empty() || there.empty() || was == now) return 0;
+  bool same = there == id;
+  for (size_t a = 0, b; a < its.size(); a = b + 1) {
+    b = its.find(' ', a); if (b == std::string::npos) b = its.size();
+    if (mine.find(" " + its.substr(a, b - a) + " ") == std::string::npos) continue;
+    if (b == its.size()) return 0;   // its own save, so everything in it
+    same = true;   // both go back to this one
+  }
+  return same ? 1 : 2;
+}
 /* on a computer that throws the user's files away (wipes): Documents, the desktop and Downloads go too, where they are in the user's folder and not on the network. What OneDrive has there is on the web as well */
 static bool doomed(const std::wstring &path) {
   wchar_t *home = nullptr, cloud[MAX_PATH] = L"";
@@ -360,6 +388,7 @@ static void keepChosen() {
 }
 /* a design was opened from this file: Save goes on in it. Out of a zip file or an e-mail Windows opens only a copy, in a hidden folder (AppData\Local, where the program has its own): then just the name */
 static void cameFrom(const std::string &id, std::wstring path) {
+  if (id.empty() || id.find_first_of("\t\r\n") != std::string::npos) return;
   wchar_t whole[1024]; DWORD n = path.find(L'~') == std::wstring::npos ? 0 : GetLongPathNameW(path.c_str(), whole, 1024);
   std::wstring hidden = folderOf(store), &file = chosen[std::wstring(id.begin(), id.end()) + L"/"];
   if (n && n < 1024) path = whole;   // C:\Users\ADMINI~1\…
@@ -411,16 +440,30 @@ static void saveFile() {
       if (there(path) && ask(L"Replace the file that is there?", L"“" + baseName(path) + L"” already exists.", { L"Choose another name", L"Replace it" }, true) != 2) { name = baseName(path); folder = folderOf(path); continue; }
     }
     name = baseName(path);
-    /* Windows asks before it replaces a file, but it does so at every saving, and people get used to Yes. That must not cost another design */
-    std::string was;
-    if (!designIn(f.bytes).empty() && !aside([&] { DWORD r; readWhole(path, was, r); return r; }, L"hint Saving\x2026") && !designIn(was).empty() && designIn(was) != designIn(f.bytes)
-        && ask(L"Replace another design?", L"“" + name + L"” holds another design, not an older version of this one.", { L"Choose another name", L"Replace it" }, true) != 2) {
+    /* Windows asks before it replaces a file, but it does so at every saving, and people get used to Yes. That must not cost another design, or what was drawn on this one at another computer */
+    std::string was; int over = 0; DWORD blind = 0;
+    auto write = [&] { DWORD e = writeWhole(path, f.bytes.data(), f.bytes.size()); landing = e ? 0 : 2; return e; };
+    landing = 1;
+    DWORD e = aside([&] {   // looked at and written in one go: the end of Windows waits for both
+      if (!designIn(f.bytes).empty()) {
+        for (int i = 0; !readWhole(path, was, blind) && (blind == ERROR_SHARING_VIOLATION || blind == ERROR_LOCK_VIOLATION); i++) {   // another program has it for itself, perhaps only for a moment: OneDrive, which is just putting a newer one there. What nobody could look at is not replaced
+          if (i == 8) { landing = 0; return blind; }
+          Sleep(120);
+        }
+        if (!blind) over = lost(was, f.bytes);
+        else if (blind != ERROR_FILE_TOO_LARGE && there(path)) over = 3;   // a file of OneDrive that is only on the web, for example, and no network
+      }
+      if (over) { landing = 0; return 0ul; }
+      return write();
+    }, L"hint Saving\x2026");
+    if (over && ask(over == 2 ? L"Replace another design?" : over == 3 ? L"This file cannot be read now" : L"This file may be newer than your plan", L"“" + name + (over == 2 ? L"” holds another design, not an older version of this one."
+        : over == 3 ? L"” is there, but Windows could not read it, so nobody can tell whether your plan has everything that is in it. " + why(HRESULT_FROM_WIN32(blind)) + L"\n\nIf you replace it, what is in it is gone. With another name you keep both."
+        : L"” may have something in it that your plan does not have. Perhaps it was drawn on at another computer. If you replace it, that work is gone. With another name you keep both."), { L"Choose another name", L"Replace it" }, true) != 2) {
       std::wstring stem = path.substr(0, path.size() - ending.size()) + L" ("; int i = 2;
       while (i < 100 && there(stem + std::to_wstring(i) + L")" + ending)) i++;
       name = baseName(stem) + std::to_wstring(i) + L")" + ending; folder = folderOf(path); continue;   // “My yard (2).json” stands in the window then
     }
-    landing = 1;
-    DWORD e = aside([&] { DWORD e = writeWhole(path, f.bytes.data(), f.bytes.size()); landing = e ? 0 : 2; return e; }, L"hint Saving\x2026");
+    if (over) { landing = 1; e = aside(write, L"hint Saving\x2026"); }
     if (!e) { chosen.erase(from); chosen[of] = path; keepChosen(); answer = L"saved"; break; }
     note(L"a file was not saved: error %lu", e);
     bool open = e == ERROR_SHARING_VIOLATION || e == ERROR_LOCK_VIOLATION || e == ERROR_USER_MAPPED_FILE;   // reason() has said what to do
@@ -444,17 +487,21 @@ static void openFile() {
   if (closing) return;
   if (e) { ask(L"The file could not be opened", L"“" + baseName(path) + L"”\n\n" + (e == ERROR_FILE_TOO_LARGE ? L"It is too big to be a design." : why(HRESULT_FROM_WIN32(e))), { L"Close" }, true); PostMessageW(win, WM_FOCUS, 0, 0); next(); return; }
   if (FAILED(trouble)) { toOpen = toOpen.empty() ? path : path + L"|" + toOpen; next(); return; }   // the page has gone meanwhile: when it is there again
-  given[++givenNo].swap(bytes);
+  origins[++givenNo] = path;
+  given[givenNo].swap(bytes);
   tell(L"open " + std::to_wstring(givenNo) + L" " + baseName(path));
-  if (std::string id = designIn(given[givenNo]); !id.empty() && id.find_first_of("\t\r\n") == std::string::npos) cameFrom(id, path);
   next();
 }
 
 /* ------------------------------------------------------------------ without the engine: the same page in the web browser */
+static bool intact() {   // the copy of the designs can be read. The page writes it in one piece, with {"kept":{...}} at the end
+  std::string t; DWORD e;
+  return readWhole(copyFile(), t, e, 200000000) && t.size() > 2 && !t.compare(t.size() - 2, 2, "}}") && t.find('\0') == std::string::npos;
+}
 /* The browser cannot see what this window keeps, and nobody can hand it a file. So all designs go to Downloads as one file, and Open in the page takes that (openAll in src/app.js). These are the words for it */
 static std::wstring along() {
   std::wstring t;
-  if (!store.empty() && there(copyFile())) t = L"\n\nThe browser does not show the designs of this window by itself. If you open it now, there will be a file with all of them in Downloads, “Verdant Studio designs.json”: when the page is there, press Open at the top of it and choose that file.";
+  if (!store.empty() && intact()) t = L"\n\nThe browser does not show the designs of this window by itself. If you open it now, there will be a file with all of them in Downloads, “Verdant Studio designs.json”: when the page is there, press Open at the top of it and choose that file.";
   if (!toOpen.empty()) t += L"\n\nTo see “" + baseName(toOpen.substr(0, toOpen.find(L'|'))) + L"” there, press Open at the top of the page and choose it.";
   return t;
 }
@@ -499,6 +546,7 @@ static void giveUp(HRESULT hr, bool crashed) {   // more tries do not help
     else if (none) text = L"Its own window needs Microsoft Edge WebView2, a free part of Windows that is not on this computer. You can get it from Microsoft: install it, then start Verdant Studio again.";
     else text = L"Its own window did not open, because Microsoft Edge WebView2 did not start. " + why(hr);
     if (held(hr)) text += L"\n\nIts files are still in use, perhaps by another user of this computer. Restarting Windows helps.";
+    if (wipes && ran) text += L"\n\nYour designs are still here, but this computer throws them away when you sign out.";
     text += L"\n\nIn the web browser the program works the same." + along();
     a = none ? ask(L"Verdant Studio can open in your web browser", text, { L"Open in the web browser", L"Get WebView2 from Microsoft", L"Close" }) : ask(L"Verdant Studio can open in your web browser", text, { L"Open in the web browser", L"Close" });
   }
@@ -575,6 +623,7 @@ static HRESULT heard(ICoreWebView2WebMessageReceivedEventArgs *a) {   // from sh
     coming = File(); coming.copy = *t.s == L'c'; coming.size = wcstoull(t.s + 5, &end, 10);
     if (wchar_t *gap = *end == L' ' ? wcschr(end + 1, L' ') : nullptr) { coming.design.assign(end + 1, gap); coming.name = gap + 1; }
     if (coming.size < 500000000) coming.bytes.reserve((size_t)coming.size); else coming.bad = true;
+    if (closing && !coming.copy) PostMessageW(win, WM_STAY, 0, life);
     tell(L"next");
   } else if (!wcscmp(t.s, L"done")) {   // from here on it does not matter what becomes of the page
     File &to = coming.copy ? toKeep : toSave;
@@ -591,6 +640,7 @@ static HRESULT heard(ICoreWebView2WebMessageReceivedEventArgs *a) {   // from sh
     if (AS(a, ICoreWebView2WebMessageReceivedEventArgs2, more) && SUCCEEDED(more->get_AdditionalObjects(files.out())) && files && SUCCEEDED(files->GetValueAtIndex(0, one.out())) && AS(one, ICoreWebView2File, file)) file->get_Path(&path.s);
     cameFrom(utf8(t.s + 5), path.s ? path.s : L"");   // without it Save begins anew, and not with the file of another version
   }
+  else if (!wcsncmp(t.s, L"opened ", 7)) { const wchar_t *id = wcschr(t.s + 7, L' '); if (auto o = origins.find(_wtoi(t.s + 7)); id && o != origins.end()) cameFrom(utf8(id + 1), o->second); }
   else if (!wcscmp(t.s, L"back")) note(L"the engine had lost designs; they came back from the copy");
   return S_OK;
 }
@@ -718,10 +768,6 @@ static std::wstring away;   // where the folder of the engine was put, until the
 static bool move(const std::wstring &from, const std::wstring &to) {   // the processes of the engine can hold it for a moment
   return !aside([&] { for (int i = 0; i < 20 && there(from); i++) { if (MoveFileExW(from.c_str(), to.c_str(), 0)) return 0ul; Sleep(150); } return 1ul; }, L"");
 }
-static bool intact() {   // the copy of the designs can be read. The page writes it in one piece, with {"kept":{...}} at the end
-  std::string t; DWORD e;
-  return readWhole(copyFile(), t, e, 200000000) && t.size() > 2 && !t.compare(t.size() - 2, 2, "}}") && t.find('\0') == std::string::npos;
-}
 static bool renew(HRESULT hr) {
   const std::wstring own = store + L"\\EBWebView", vain = own + L" new", to = own + L" " + std::to_wstring(GetTickCount64());
   if (away.empty() && !ran && !locked && !missing(hr) && !there(vain) && intact() && move(own, to)) { away = to; note(L"a new folder for the engine"); return true; }
@@ -745,7 +791,7 @@ static void again(HRESULT hr) {
   if (!crash && (locked || (missing(hr) && fresh && !ran) || now - since > (held(hr) ? 60000u : 8000u))) {
     bool anew = renew(hr);
     if (closing) return;
-    if (wantClose) { leave(); return; }
+    if (wantClose && !(wipes && ran)) { leave(); return; }
     if (anew) { tries = 0; begin(); } else giveUp(hr, false);
     return;
   }
@@ -817,7 +863,7 @@ static void paint(HDC dc) {   // until the engine is there. After that start.htm
     HGDIOBJ was = SelectObject(dc, f);
     RECT t = { 0, y + MulDiv(i ? 122 : 80, dpi, 96), r.right, r.bottom };
     SetTextColor(dc, i ? MUTED : LIGHT);
-    DrawTextW(dc, i ? slow ? L"Still starting. The first time can take a minute." : L"Starting\x2026" : NAME, -1, &t, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextW(dc, i ? wantClose ? L"Closing\x2026" : slow ? L"Still starting. The first time can take a minute." : L"Starting\x2026" : NAME, -1, &t, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, was); DeleteObject(f);
   }
 }
@@ -956,16 +1002,21 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       const COPYDATASTRUCT *c = (const COPYDATASTRUCT *)lp;
       if (c->dwData != OPEN_FILE || closing) return FALSE;
       if (c->cbData >= sizeof(wchar_t)) toOpen += (toOpen.empty() ? L"" : L"|") + std::wstring((const wchar_t *)c->lpData, c->cbData / sizeof(wchar_t));   // another one may be waiting already
-      wantClose = false;   // it was to close as soon as a file is written, and now somebody wants it again
+      wantClose = false; if (!ready) InvalidateRect(w, nullptr, TRUE);   // it was to close as soon as a file is written, and now somebody wants it again
       toFront();
       PostMessageW(w, WM_NEXT, 0, 0);
       return TRUE;
     }
+    case WM_STAY:   // Save was pressed before X, and the page got to it only now: a file before it was still being written, or the plan is heavy. So it is X once more, now that the file is known
+      if ((int)lp != life || !closing || ending || !ctl) return 0;
+      ends(false); wantClose = false; KillTimer(w, T_CLOSE); ShowWindow(w, IsIconic(w) ? SW_RESTORE : SW_SHOW);
+      [[fallthrough]];
     case WM_CLOSE:
       if (closing) return 0;
       if (!IsWindowEnabled(w)) { MessageBeep(MB_OK); SetForegroundWindow(GetLastActivePopup(w)); return 0; }   // a Save or Open window is waiting for an answer
-      if (busy || (!wantClose && (toSave.whole || !coming.name.empty() || (wipes && ran && !ready)))) {   // also a file that is on its way from the page: its Save window comes in a moment; and a page that is coming back and has to say whether something would be lost. A second X closes it all the same
-        wantClose = true; if (ready) tell(L"hint It closes as soon as this is done");
+      if (!wantClose) pressed = GetTickCount64();
+      if (busy || ((!wantClose || GetTickCount64() - pressed < (ready ? 1000u : 10000u)) && (toSave.whole || !coming.name.empty() || (wipes && ran && !ready)))) {   // also a file that is on its way from the page: its Save window comes in a moment; and a page that is coming back and has to say whether something would be lost, which takes some seconds. A second X closes it all the same, but a double-click is one X, and so is Alt+F4 held down for a moment
+        wantClose = true; if (ready) tell(L"hint It closes as soon as this is done"); else InvalidateRect(w, nullptr, TRUE);
         if (toSave.whole) PostMessageW(w, WM_NEXT, 0, 0);
         return 0;
       }

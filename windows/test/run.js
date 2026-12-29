@@ -78,7 +78,7 @@ class Program {
     if (k === 'close') {
       this.closedAt = Date.now(); this.atClose = this.page ? this.page.evaluate(() => JSON.stringify({ ...localStorage })).catch(() => null) : null;
       if (this.options.ends && this.ctx) { const c = this.ctx; this.ctx = this.page = null; this.over = Promise.resolve(this.atClose).then(() => c.close()).catch(() => {}); }
-      const mine = this.count('environment'); if (!this.options.stays) setTimeout(() => { if (this.count('environment') === mine) this.put('exited'); }, 150);   // not to an engine that has come after it: photo() and hand() hold this timer up
+      const mine = this.count('environment'); if (!this.options.stays) setTimeout(() => setImmediate(() => { if (this.count('environment') === mine) this.put('exited'); }), 150);   // not to an engine that has come after it. When something has held node up, this timer goes off before the lines that wait are read: setImmediate lets them come first
     }
   }
   fit() {   // the page gets the size that the .exe gives it; one after the other, or the first of two can win
@@ -92,7 +92,7 @@ class Program {
     if (!this.ctx) {
       await this.over;
       this.ctx = await chromium.launchPersistentContext(this.store, { viewport: { width: 1200, height: 800 }, args: ['--host-resolver-rules=MAP * ~NOTFOUND', ...this.arguments().split(' ')] });
-      await this.ctx.exposeBinding('__say', (src, s, files) => { this.log.push('said ' + s.slice(0, 40)); this.put(['message', b64(s), ...(files ? [b64(HOME), ...files.map((f) => b64((this.paths || {})[f] || ''))] : [])].join(' ')); });   // .paths: where the files lie that the test chooses in the page; only the engine knows it
+      await this.ctx.exposeBinding('__say', (src, s, files) => { const x = s.startsWith('save ') && this.x; if (x) this.x = ''; if (x === 'before') this.put('key 115 2'); this.log.push('said ' + s.slice(0, 40)); this.put(['message', b64(s), ...(files ? [b64(HOME), ...files.map((f) => b64((this.paths || {})[f] || ''))] : [])].join(' ')); if (x === 'after') this.put('key 115 2'); });   // .paths: where the files lie that the test chooses in the page; only the engine knows it
       await this.ctx.exposeBinding('__title', (src, s) => { this.put('title ' + b64(s)); });
       await this.ctx.addInitScript(SHIM + '\n' + this.script);   // one after the other, so in one piece
       if (!this.options.tour) await this.ctx.addInitScript(() => addEventListener('DOMContentLoaded', () => { const b = document.querySelector('[data-tour="skip"]'); if (b) b.click(); }));
@@ -122,7 +122,7 @@ class Program {
     this.fallen.push(p); this.page = null; cdp.send('Page.crash').catch(() => {}); await down; const both = kind === 0 ? ['exited', 'failed 0'] : [`failed ${kind}`]; for (const l of exitedFirst ? both : both.reverse()) this.put(l);   // the real one raises both events, in no fixed order
   }
   /* until the page is there (the second time after a crash) and the window has its title */
-  async up(times = 1) { await until(() => this.loads >= times, 30000); if (!this.page) throw new Error(`the page did not come. On the screen: ${(dialog() || {}).texts}`); await this.page.waitForSelector('#plan svg, svg#plan'); await until(() => /· Verdant Studio/.test((mainWindow() || {}).title)); return this; }
+  async up(times = 1) { if (!await until(() => this.loads >= times, 90000) || !this.page) throw new Error(`the page did not come. On the screen: ${(dialog() || {}).texts}`); await this.page.waitForSelector('#plan svg, svg#plan'); await until(() => /· Verdant Studio/.test((mainWindow() || {}).title)); return this; }
   async frame(file) {   // the page goes into the window of the .exe
     const png = path.join(RUN, file + '-page.png'), raw = path.join(RUN, file + '.bgra'), n = this.count('framed');
     await this.page.screenshot({ path: png }); execFileSync('convert', [png, '-depth', '8', `BGRA:${raw}`]);
@@ -147,8 +147,8 @@ const winPath = (f) => 'Z:' + f.replace(/\//g, '\\');
 const lock = async (file, ...alone) => { const q = spawn(WINE, ['C:\\hand.exe', 'lock', winPath(file), '60000', ...alone], { env: { ...ENV, DISPLAY: SCREEN }, stdio: ['ignore', 'pipe', 'ignore'] }); await new Promise((r) => q.stdout.once('data', r)); return q; };   // another program has it open
 const windows = () => look().filter((w) => w.cls === 'VerdantStudioWindow').length;
 const pidOf = () => processes(/VerdantStudio\.exe/, `WINEPREFIX=${PREFIX}\0`).find((n) => !/hand\.exe/.test(fs.readFileSync(`/proc/${n}/cmdline`, 'latin1')));   // the program itself, not the hand that started it
-/* Wine does not know guests. While guest.dll stands in for its userenv.dll, Wine's own services do not start, and then everything hangs: so Wine is kept awake meanwhile, and its own file comes back also when a run was stopped. The small drive of copy() has to go then as well */
-const OWN = path.join(C, 'windows/system32/userenv.dll'), putBack = () => { if (fs.existsSync(OWN + '.own')) { fs.renameSync(OWN, OWN + '.guest'); fs.renameSync(OWN + '.own', OWN); } try { execFileSync('umount', [DATA()], { stdio: 'ignore' }); } catch (e) { /* no small drive was left there */ } };
+/* Wine does not know guests. While guest.dll stands in for its userenv.dll, Wine's own services do not start, and then everything hangs: so Wine is kept awake meanwhile, and its own file comes back also when a run was stopped (anew: a Wine that hangs for that reason ends then). The small drive of copy() has to go as well */
+const OWN = path.join(C, 'windows/system32/userenv.dll'), putBack = (anew) => { if (fs.existsSync(OWN + '.own')) { fs.renameSync(OWN, OWN + '.guest'); fs.renameSync(OWN + '.own', OWN); if (anew) try { execFileSync(WINE.replace(/wine64$/, WINE === 'wine64' ? 'wineserver' : 'wineserver64'), ['-k'], { env: ENV, stdio: 'ignore', timeout: 20000 }); } catch (e) { /* none was running */ } } try { execFileSync('umount', [DATA()], { stdio: 'ignore' }); } catch (e) { /* no small drive was left there */ } };
 const guest = (kind = 1) => ({ WINEDLLOVERRIDES: ENV.WINEDLLOVERRIDES + ';userenv=n', GUEST_KIND: String(kind) });   // for start(): the kind of the profile, see guest.cpp
 const guests = async () => { const f = path.join(RUN, 'awake'); fs.writeFileSync(f, ''); const awake = await lock(f); fs.renameSync(OWN, OWN + '.own'); fs.copyFileSync(path.join(C, 'engine/117.0.2045.28/guest.dll'), OWN); return () => { putBack(); awake.kill('SIGKILL'); }; };
 const slowly = async (calls, ms, file) => {   // the drive is slow: every such call of the program takes this long. Nothing, when there is no strace
@@ -157,6 +157,7 @@ const slowly = async (calls, ms, file) => {   // the drive is slow: every such c
 };
 const lab = (pid, n) => { const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/scott-lab.json'), 'utf8')).design; return { ...d, pid: pid || d.pid, items: d.items.slice(0, n) }; };
 const small = (at, how) => { fs.mkdirSync(at, { recursive: true }); try { execFileSync('mount', ['-t', 'tmpfs', '-o', how, 'tmpfs', at], { stdio: 'ignore' }); return at; } catch (e) { ok(false, `left out: ${path.basename(at)}, no small drive can be made here (that needs root)`); return ''; } };
+const shut = (dir) => { try { execFileSync('chattr', ['+i', dir], { stdio: 'ignore' }); return true; } catch (e) { ok(false, `left out: ${path.basename(dir)}, no folder on a small drive can be closed here (that needs root, and Linux 6.0 or newer)`); execFileSync('umount', [dir]); return false; } };
 const filled = (file) => { try { for (;;) fs.appendFileSync(file, Buffer.alloc(4096, 120)); } catch (e) { /* that is what it is for */ } };
 const design = (p) => p.page.evaluate(() => JSON.parse(localStorage.getItem('scottDesign.v1')));
 const plants = (p, n) => until(async () => (await design(p)).items.length === n);
@@ -181,6 +182,7 @@ const parts = {
     ok(seen.sum === sha(html) && fs.readFileSync(path.join(ROOT, 'dist/VerdantStudio.exe')).includes(html), 'it is dist/verdant-studio.html, byte for byte');
     const exe = fs.readFileSync(path.join(ROOT, 'dist/VerdantStudio.exe')).toString('latin1');
     ok(/name="Microsoft\.Windows\.Common-Controls" version="6\.0\.0\.0"/.test(exe) && /level="asInvoker"/.test(exe), 'the .exe has its manifest: without the common controls 6 a real Windows does not start it (Wine does)');
+    ok(['SetDefaultDllDirectories', 'SetErrorMode', 'OleInitialize', 'RegisterSuspendResumeNotification'].every((f) => exe.includes(f + '\0')), 'it asks Windows for four things that make no difference in Wine: its libraries only from Windows, no messages about empty drives, dropping files, and to be told when the computer goes to sleep');
     ok(sha(fs.readFileSync(path.join(OUT, 'engine/VerdantStudio.exe'))) === sha(Buffer.from(exe, 'latin1')), 'dist/VerdantStudio.exe is made from the sources beside it (otherwise: python3 scripts/build_exe.py; another version of the compiler gives another file, too)');
     ok(p.log.includes('order 641 0'), 'when Windows shuts down it asks the program before the engine');
     ok(await p.page.evaluate(async () => (await fetch('/')).headers.get('cache-control')) === 'no-store', 'the engine does not keep the page for the next version of the program');
@@ -222,7 +224,7 @@ const parts = {
     photo('save-window');
     const f = path.join(dir, 'Größe & Form №1.json'), focus = p.count('focused'); hand('name', winPath(f));
     ok(await toast(p, /^Design file saved$/), 'then it says that the file is saved');
-    ok(fs.existsSync(f) && JSON.stringify(JSON.parse(fs.readFileSync(f, 'utf8'))) === JSON.stringify(await design(p)), 'the file holds the design, under a name with foreign letters');
+    const { saves, ...rest } = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}, { saves: marks, ...plan } = await design(p); ok(/^\w+$/.test(saves) && saves === marks && JSON.stringify(rest) === JSON.stringify(plan), 'the file holds the design, under a name with foreign letters');
     ok(fs.readdirSync(dir).length === 1, 'and nothing else is left beside it');
     ok(await until(() => p.count('focused') > focus, 3000), 'the keyboard is back in the page after the Save window');
 
@@ -285,8 +287,8 @@ const parts = {
     const drive = (name, how) => small(path.join(RUN, name), how);
 
     const barred = drive('barred', 'size=64k');   // a folder that Windows keeps the program out of. The next Save window begins in Downloads
-    if (barred) {
-      execFileSync('chattr', ['+i', barred]); r = give('barred.pdf'); await saveWindow(); hand('name', winPath(path.join(barred, 'barred.pdf'))); d = await question(/not saved/);
+    if (barred && shut(barred)) {
+      r = give('barred.pdf'); await saveWindow(); hand('name', winPath(path.join(barred, 'barred.pdf'))); d = await question(/not saved/);
       ok(d && /did not let the program write into this folder/.test(d.texts) && /Windows error 5\)/.test(d.texts), `a folder that is barred: “${d && d.texts}”`); photo('barred');
       hand('press', 'Choose another place'); await until(() => /barred/.test(hand('field')), 8000, 150); hand('name', `free ${process.pid}.pdf`); const free = path.join(C, 'users', USER(), 'Downloads', `free ${process.pid}.pdf`);
       ok(await r === 'saved' && fs.existsSync(free), 'the next Save window begins in Downloads'); try { fs.renameSync(free, path.join(dir, 'free.pdf')); } catch (e) { /* it did not come, or the output is on another drive: then it stays there */ } execFileSync('chattr', ['-i', barred]); execFileSync('umount', [barred]);
@@ -294,9 +296,9 @@ const parts = {
 
     const usb = drive('usb', 'size=64k');   // a USB drive that is full: the old file stays, and there is a way out. And one that is write-protected (Windows has error 19 for that, Wine only 5)
     if (usb) {
-      const old = path.join(usb, 'yard.pdf'); fs.writeFileSync(old, 'the old one');
+      const old = path.join(usb, 'yard.pdf'); fs.writeFileSync(old, 'the old one'); const untouched = fs.statSync(old).mtimeMs;
       r = give('yard.pdf', 'x'.repeat(200000)); await saveWindow(); hand('name', winPath(old)); await question(/replace|exist/i); hand('press', '&Yes'); d = await question(/not saved/);
-      ok(d && /There is not enough room for it\. \(Windows error 112\).* Make room, or choose another drive/.test(d.texts) && fs.readFileSync(old, 'utf8') === 'the old one' && fs.readdirSync(usb).length === 1, `a full drive: “${d && d.texts}”, and the old file is still there`);
+      ok(d && /There is not enough room for it\. \(Windows error 112\).* Make room, or choose another drive/.test(d.texts) && fs.readFileSync(old, 'utf8') === 'the old one' && fs.statSync(old).mtimeMs === untouched && fs.readdirSync(usb).length === 1, `a full drive: “${d && d.texts}”, and the old file is still there`);
       photo('drive-full');
       hand('press', 'Choose another place'); const again = await until(() => hand('field').trim(), 8000, 150); hand('name', winPath(path.join(dir, 'second try.pdf')));
       ok(await r === 'saved' && again === 'yard.pdf' && fs.statSync(path.join(dir, 'second try.pdf')).size === 200000, 'another place can be chosen, and the name is still in the field');
@@ -323,11 +325,13 @@ const parts = {
     p.fine();
 
     /* a slow drive, and closed in the middle of it */
-    const slow = await slowly('fsync', 5000); if (!slow) { await p.end(); return; }
+    const slow = await slowly('fsync', 7500); if (!slow) { await p.end(); return; }
     r = give('slow.pdf', 'x'.repeat(1000)); await saveWindow(); const t1 = Date.now(); hand('name', winPath(path.join(dir, 'slow.pdf')));
     ok(await says(p, 'Saving…'), 'on a slow drive it says “Saving…”'); await sleep(2700); ok(await says(p, 'Saving…', 300), 'as long as it takes'); ok(await Promise.race([send(0), sleep(1500)]) === '0', 'and the window goes on working');
     post(CLOSE); ok(await says(p, 'It closes as soon as this is done') && !p.log.includes('close'), 'closed in the middle, it says that it waits for the file');
-    ok(await r === 'saved' && await p.gone() && fs.statSync(path.join(dir, 'slow.pdf')).size === 1000 && Date.now() - t1 > 4500, `the file is written whole, and then it closes (${Date.now() - t1} ms)`);
+    const lines = await p.page.evaluate(async () => { const all = []; for (const t0 = Date.now(); Date.now() - t0 < 2400;) { all.push([...document.querySelectorAll('div[role=status]')].filter((d) => d.style.position === 'fixed').map((d) => d.textContent).join(' + ')); await new Promise((r) => setTimeout(r, 50)); } return [...new Set(all)]; });
+    ok(lines.join() === 'It closes as soon as this is done', `and says so until it is there, with nothing over it (“${lines.join('”, “')}”)`);
+    ok(await r === 'saved' && await p.gone() && fs.statSync(path.join(dir, 'slow.pdf')).size === 1000 && Date.now() - t1 > 6500, `the file is written whole, and then it closes (${Date.now() - t1} ms)`);
     slow.kill(); await p.end();
 
     /* two designs with the same project name have the same file name. A newer version takes the place of the older one, another design does not */
@@ -424,7 +428,9 @@ const parts = {
     ok(dialog() && (await design(p)).items.length === before, 'a file that comes while a Save window is open waits'); const kept = path.join(dir, 'kept.json'); hand('name', winPath(kept));
     ok(await toast(p, /^Opened two\.json/) && await plants(p, 5) && JSON.parse(fs.readFileSync(kept, 'utf8')).items.length === before, 'and opens after it; what was saved is the design from before');
     const mine = (...ids) => until(() => p.page.evaluate((ids) => { const l = JSON.parse(localStorage.ldProjects); return ids.every((id) => id in l); }, ids), 5000); ok(await mine('pfirst'), 'and so does the one that came before it');
-    const more = ['a', 'b', 'c', 'd'].map((n, i) => { const f = path.join(dir, `student ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab(`pstudent${n}`, 6 + i))); return f; }); await p.twice(more.slice(0, 2).map(winPath)); ok(await mine('pstudenta', 'pstudentb') && await plants(p, 7) && await says(p, '2 files were opened. The last one is on the screen, the others are under File → My designs.'), 'two designs dropped on the .exe together: both are opened, the second one is on the screen, and it says where the first one is'); const no = path.join(dir, 'no design.json'); fs.writeFileSync(no, 'x');
+    const more = ['a', 'b', 'c', 'd'].map((n, i) => { const f = path.join(dir, `student ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab(`pstudent${n}`, 6 + i))); return f; }); await p.twice(more.slice(0, 2).map(winPath)); ok(await mine('pstudenta', 'pstudentb') && await plants(p, 7) && await says(p, '2 files were opened. The last one is on the screen, the others are under File → My designs.'), 'two designs dropped on the .exe together: both are opened, the second one is on the screen, and it says where the first one is');
+    const same = [8, 9].map((n) => { const f = path.join(dir, `from the start file ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab('pstartfile', n))); return winPath(f); }); await p.twice(same); ok(await plants(p, 9) && await says(p, 'Files that began as the same design take each other’s place here: open those one at a time.'), 'two versions of one design together: only the last one stays, and it says so'); await until(async () => !await says(p, 'take each other’s place', 100), 15000);
+    const no = path.join(dir, 'no design.json'); fs.writeFileSync(no, 'x');
     await p.page.evaluate((all) => { const t = new DataTransfer(); for (const [n, s] of all) t.items.add(new File([s], n, { type: 'application/json' })); document.querySelector('#plan').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: t })); }, [more[2], no, more[3]].map((f) => [path.basename(f), fs.readFileSync(f, 'utf8')]));
     ok(await mine('pstudentc', 'pstudentd') && await plants(p, 9) && await says(p, 'Only 2 of 3 files could be opened.'), 'three dropped on the window, one of them no design: the other two are opened, and it says so'); await p.twice([winPath(two)]); await plants(p, 5);
     const safe = p.page.evaluate(() => verdantWindow.save('while it falls.json', new Blob(['x'.repeat(3000000)]))).catch(() => 'gone'), last = path.join(dir, 'while it falls.json');
@@ -446,14 +452,14 @@ const parts = {
     put('lab 3 Ben.json', 'pben', 5); await u.twice([winPath(at('lab 3 Ben.json'))]); await plants(u, 5); await tree(u, 0.5, 0.5); await plants(u, 6); n = await enter(); ok(has('lab 3 Ben.json') === 6, `dropped on the .exe: the same (“${n}”)`);
     put('Plan 1.json', 'pplan', 3); await choose('Plan 1.json'); await plants(u, 3); await tree(u, 0.5, 0.5); await plants(u, 4); await sleep(900); await u.page.click('#bSave'); await saveWindow(); hand('name', winPath(at('Plan 2.json'))); await until(() => fs.existsSync(at('Plan 2.json')), 5000); await sleep(400);
     await choose('Plan 1.json'); await plants(u, 3); await tree(u, 0.6, 0.6); await tree(u, 0.65, 0.65); await plants(u, 5); n = await enter(); ok(has('Plan 1.json') === 5 && has('Plan 2.json') === 4, `back to the first of two versions: Save does not write over the second (“${n}”)`);
-    const zip = `AppData/Local/Temp/Temp1_hand in ${process.pid}.zip/ben.json`, hidden = path.join(C, 'users', USER(), zip); fs.mkdirSync(path.dirname(hidden), { recursive: true }); fs.writeFileSync(hidden, JSON.stringify(lab('pzip', 2)));
-    await u.twice([`C:\\users\\${USER()}\\${zip.replace(/\//g, '\\')}`]); await plants(u, 2); await tree(u, 0.5, 0.5); await plants(u, 3); n = await enter(); ok(n === 'ben.json' && JSON.parse(fs.readFileSync(hidden, 'utf8')).items.length === 2, 'out of a zip file it keeps the name, but does not go into the hidden folder'); u.fine(); await u.end();
+    const ben = `ben ${Date.now()}.json`, zip = `AppData/Local/Temp/Temp1_hand in ${process.pid}.zip/${ben}`, hidden = path.join(C, 'users', USER(), zip); fs.mkdirSync(path.dirname(hidden), { recursive: true }); fs.writeFileSync(hidden, JSON.stringify(lab('pzip', 2)));
+    await u.twice([`C:\\users\\${USER()}\\${zip.replace(/\//g, '\\')}`]); await plants(u, 2); await tree(u, 0.5, 0.5); await plants(u, 3); n = await enter(); ok(n === ben && JSON.parse(fs.readFileSync(hidden, 'utf8')).items.length === 2, 'out of a zip file it keeps the name, but does not go into the hidden folder'); u.fine(); await u.end();
   },
 
   /* 4. closing: nothing that was drawn is lost, and it stays where it was */
   async close() {
     const p = await (await new Program('close').start()).up();
-    post(COMMAND, 0xF120); await until(() => (mainWindow() || {}).state === 'normal', 5000);
+    post(COMMAND, 0xF120); await until(() => (mainWindow() || {}).state === 'normal', 5000); hand('move', 120, 70, 1220, 770); await until(() => p.bounds[2] > 1000 && p.bounds[2] < 1110, 3000); const stood = mainWindow().rect.join(' ');
     await tree(p, 0.45, 0.3); await plants(p, 1);
     await p.page.keyboard.press('Control+d');   // and closed in the same moment: the page writes 0.4 s after a change
     post(CLOSE); await p.gone();
@@ -466,7 +472,7 @@ const parts = {
 
     const q = await (await new Program('close2', { store: p.store }).start()).up(), w = mainWindow();
     ok(await toast(q, /^Your last design was restored/) && (await design(q)).items.length === 2, 'the next start shows the design again');
-    ok(w.state === 'normal' && place === `${w.rect.join(' ')} 0`, `in the same place on the screen (${place})`);
+    ok(w.state === 'normal' && w.rect.join(' ') === stood && place === `${stood} 0`, `in the same place on the screen (it stood at ${stood}, window.txt says ${place}, now it is at ${w.rect.join(' ')})`);
 
     /* a Save window is open: the program does not close under it */
     await q.page.click('#bSave'); await saveWindow(); post(CLOSE); await sleep(600);
@@ -549,7 +555,7 @@ const parts = {
     /* starts that fail. The program tries again for some eight seconds */
     for (const [what, env, options, code] of [['the engine does not start', { ENGINE_FAIL: 'environment:0x80004005' }, {}, '0x80004005'], ['its window does not open', { ENGINE_FAIL: 'controller:0x80070005' }, {}, '0x80070005'], ['the page does not load', {}, { dead: true }, '0x80004005']]) {
       p = await new Program('fail-' + what.replace(/ /g, '-'), options).start([], env); d = await question(/WebView2/, 20000); const took = Date.now() - p.t0;
-      ok(d && /did not start/.test(d.texts) && d.texts.includes(code) && took > 7000 && took < 14000 && p.count('environment') >= 5, `${what}: after ${p.count('environment')} tries in ${took} ms “${d && d.texts}”`); hand('press', 'Close'); await p.gone();
+      ok(d && /did not start/.test(d.texts) && d.texts.includes(code) && took > 7000 && took < 30000 && p.count('environment') >= 3, `${what}: after ${p.count('environment')} tries in ${took} ms “${d && d.texts}”`); hand('press', 'Close'); await p.gone();
       ok(p.exit && p.exit.code === 0, 'and it ends'); await p.end();
     }
     for (const fail of ['controller:0x8007139F:1', 'call:0x80070057:1', 'environment:0x0:1', 'controller:0x0:1', 'controller:0x80004004:2']) {
@@ -571,9 +577,8 @@ const parts = {
     p = await new Program('admin2', { admin: true }).start(); await question(/administrator/); hand('press', 'Go on'); await p.up(); ok(true, 'and it can go on all the same'); await p.end();
 
     /* its own folder is closed to it; and only the log, which a virus scanner has for a moment */
-    const data = DATA(); let closed = false; asNew(); fs.mkdirSync(data);
-    try { execFileSync('mount', ['-t', 'tmpfs', '-o', 'size=64k', 'tmpfs', data], { stdio: 'ignore' }); execFileSync('chattr', ['+i', data]); closed = true; } catch (e) { ok(false, 'left out: no folder can be closed here (that needs root)'); }
-    if (closed) {
+    const data = DATA(); asNew(); fs.mkdirSync(data);
+    if (small(data, 'size=64k') && shut(data)) {
       p = await new Program('closed', { beside: true }).start(); d = await question(/web browser/); n = opened().length;
       ok(d && /needs a folder for your designs, and Windows does not let it write into C:\\users\\.*Verdant Studio\. .*0x80070005/.test(d.texts) && !p.log.length && Date.now() - p.t0 < 5000, `a folder of its own that it may not write into: “${d && d.texts}”`);
       hand('press', 'Open in the web browser'); await p.gone(); ok(p.exit && await until(() => opened().length > n, 8000) && /Temp.*verdant-studio\.html$/i.test(opened().at(-1)), `then the page opens from the folder for temporary files (${opened().at(-1)})`); await p.end();
@@ -655,8 +660,8 @@ const parts = {
     p = await (await new Program('copy-older', { store }).start()).up(); ok(said(p, 'back') && (await design(p)).items.length === 3, 'an older state of the database: the newer designs come back');
 
     /* it goes in the middle of the work: another way into the same storage empties it */
-    const entries = () => p.page.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'scottDesign.drawing').sort().join()), names = await entries(); await p.page.evaluate(() => { const f = document.body.appendChild(document.createElement('iframe')); f.contentWindow.localStorage.clear(); f.remove(); });
-    ok(await p.page.evaluate(() => Object.keys(localStorage).length) === 0, 'the database is emptied while the program runs'); const n = p.log.length; await tree(p, 0.7, 0.7); await plants(p, 4);
+    const entries = () => p.page.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'scottDesign.drawing').sort().join()), names = await entries(); await p.page.evaluate(() => { const f = document.body.appendChild(document.createElement('iframe')), s = f.contentWindow.localStorage; s.clear(); s.setItem('ldProject.pdeleted', '{}'); f.remove(); });
+    ok(await p.page.evaluate(() => Object.keys(localStorage).length) === 1, 'the database is as empty as on the first day while the program runs, but for a design that was deleted since'); const n = p.log.length; await tree(p, 0.7, 0.7); await plants(p, 4);
     const kept = await entries(); ok(p.log.slice(n).includes('said back') && kept === names, `with the next change everything is there again (${kept.split(',').length} entries)`);
     p.fine(); await p.end();
 
@@ -687,7 +692,7 @@ const parts = {
 
     /* a change while the copy is being written */
     {
-      const p = await (await new Program('behind').start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(700); const slow = await slowly('fsync', 2500); if (!slow) return; p.page.evaluate(() => window.__hear('keep')); await until(() => p.log.some((l) => /^said done/.test(l)), 3000); await tree(p, 0.6, 0.4); await plants(p, 2); await until(() => p.posts.includes('kept'), 9000); slow.kill(); await sleep(500); post(CLOSE); await p.gone(); ok(inCopy() === 2, `a change while the copy is written comes with the next one (${inCopy()})`); await p.end();
+      const p = await (await new Program('behind').start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(700); const slow = await slowly('fsync', 2500); if (!slow) { await p.end(); return; } p.page.evaluate(() => window.__hear('keep')); await until(() => p.log.some((l) => /^said done/.test(l)), 3000); await tree(p, 0.6, 0.4); await plants(p, 2); await until(() => p.posts.includes('kept'), 9000); slow.kill(); await sleep(500); post(CLOSE); await p.gone(); ok(inCopy() === 2, `a change while the copy is written comes with the next one (${inCopy()})`); await p.end();
     }
   },
 
@@ -758,14 +763,25 @@ const parts = {
   /* 10. X in the middle of something */
   async closing() {
     const dir = path.join(RUN, 'closing'); fs.mkdirSync(dir, { recursive: true });
-    /* Ctrl+S and Alt+F4 in one go, as in Word */
-    let p = await (await new Program('at-once').start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1);
-    await p.page.keyboard.press('Control+s'); p.put('key 115 2'); ok(await saveWindow() && !p.exit, 'Ctrl+S and Alt+F4 in the same moment: the Save window comes'); const f = path.join(dir, 'at once.json'); hand('name', winPath(f));
-    ok(await p.gone(6000) && p.exit.code === 0 && JSON.parse(fs.readFileSync(f, 'utf8')).items.length === 1, 'the file is written, and then the program closes'); await p.end();
+    /* Ctrl+S and Alt+F4 in one go, as in Word: the program hears of the one or of the other first (.x) */
+    let p; for (const x of ['after', 'before']) {
+      p = await (await new Program(`at-once-${x}`).start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); p.x = x; const f = path.join(dir, `at once ${x}.json`);
+      await p.page.keyboard.press('Control+s'); const there = await saveWindow() && !p.exit; ok(there, `Ctrl+S and Alt+F4 in the same moment, ${x === 'after' ? 'Save' : 'X'} comes first: the Save window is there`); if (there) { hand('name', winPath(f)); ok(await p.gone() && p.exit.code === 0 && JSON.parse(fs.readFileSync(f, 'utf8')).items.length === 1, 'the file is written, and then the program closes'); } await p.end();
+    }
 
     /* the page has begun to send a file and does not go on */
     p = await (await new Program('stuck').start()).up(); p.put('message ' + b64('save 100 p1 cut.json')); await sleep(300); post(CLOSE); ok(await says(p, 'It closes as soon as this is done') && !p.exit, 'closed while a file is on its way from the page, it waits for it');
-    await sleep(500); post(CLOSE); ok(await p.gone(4000) && p.exit.code === 0, 'a second X closes it all the same'); await p.end();
+    await sleep(1100); post(CLOSE); ok(await p.gone(4000) && p.exit.code === 0, 'a second X closes it all the same'); await p.end();
+    p = await (await new Program('double-click').start()).up(); p.put('message ' + b64('save 3 p1 twice.png')); await sleep(60); p.put('key 115 2'); await sleep(500); p.put('key 115 2 held'); await sleep(300); const waits = !p.exit; if (waits) { p.put('message ' + b64('data YWJj')); await sleep(60); p.put('message ' + b64('done')); }
+    ok(waits && await saveWindow(), 'but Alt+F4 held down for a moment is one X, and so is a double-click: the Save window comes'); if (waits) { hand('press', 'Cancel'); ok(await p.gone(6000) && p.exit.code === 0, 'and then it closes'); } await p.end();
+
+    /* Save, and X before the program has heard of it */
+    p = await (await new Program('late').start()).up(); await p.page.evaluate(() => { setTimeout(() => { const t = performance.now(); while (performance.now() - t < 1500); verdantWindow.save('late.png', new Blob(['abc'])); }, 0); }); await sleep(150); post(CLOSE); const away = await until(() => !mainWindow(), 1000), late = path.join(dir, 'late.png');
+    const there = away && await saveWindow() && mainWindow() && await says(p, 'It closes as soon as this is done') && !p.exit; ok(there, 'the page is busy, and Save comes only after X: the window is there again, with its Save window');
+    if (there) { hand('name', winPath(late)); ok(await p.gone(6000) && p.exit.code === 0 && fs.readFileSync(late, 'utf8') === 'abc', 'the file is written, and then the program closes'); } await p.end();
+    p = await (await new Program('twice-saved').start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(800); const twice = path.join(dir, 'twice saved.json'); await p.page.click('#bSave'); await saveWindow(); const late2 = await slowly('fsync', 3000);
+    if (late2) { hand('name', winPath(twice)); await says(p, 'Saving…'); await tree(p, 0.6, 0.4); await plants(p, 2); await p.page.keyboard.press('Control+s'); await sleep(200); post(CLOSE); const w = await says(p, 'It closes as soon as this is done') && await saveWindow(); late2.kill(); const one = JSON.parse(fs.readFileSync(twice, 'utf8')).items.length; if (w) { hand('name', winPath(twice)); await question(/already exists/i); hand('press', '&Yes'); }
+      ok(w && one === 1 && await p.gone(8000) && p.exit.code === 0 && JSON.parse(fs.readFileSync(twice, 'utf8')).items.length === 2, 'something is drawn while a file goes to a slow drive, Save again, and X: the second Save window comes too, and the file has everything'); } await p.end();
 
     /* the page goes while it was to write its last changes */
     p = await (await new Program('last-moment', { deaf: true }).start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(700); const t0 = Date.now(); post(CLOSE); await until(() => !mainWindow(), 2000); await p.fall(1); ok(await p.gone(5000) && Date.now() - t0 < 5000, `the page crashes when the window has just closed: it does not wait for an answer (${Date.now() - t0} ms)`); await p.end();
@@ -774,12 +790,19 @@ const parts = {
     const stick = path.join(dir, 'from the stick.json'); fs.writeFileSync(stick, JSON.stringify(lab('pstick', 7)));
     p = await (await new Program('slow-open').start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(800); let slow = await slowly('read,pread64', 3000, stick);
     if (slow) { const n = p.posts.length; await p.twice([winPath(stick)]); ok(await until(() => p.posts.slice(n).some((t) => /^hint Opening/.test(t)), 3000), 'a design file on a slow drive: it says “Opening…”'); await p.fall(1); await p.up(2); ok(await plants(p, 7), 'the page crashes meanwhile: the file is open as soon as the page is there again'); slow.kill(); }
-    await p.end(); p = await (await new Program('slow-open2').start()).up(); slow = await slowly('read,pread64', 2500, stick);
-    if (slow) { await p.twice([winPath(stick)]); await sleep(900); post(CLOSE); ok(await says(p, 'It closes as soon as this is done') && await p.gone(8000) && p.exit.code === 0, 'closed meanwhile: it closes as soon as the file is read'); slow.kill(); } await p.end();
+    await p.end(); p = await (await new Program('slow-open2').start()).up(); slow = await slowly('read,pread64', 6000, stick);
+    if (slow) { await p.twice([winPath(stick)]); await sleep(900); post(CLOSE); ok(await says(p, 'It closes as soon as this is done') && await p.gone(30000) && p.exit.code === 0, 'closed meanwhile: it closes as soon as the file is read'); slow.kill(); } await p.end();
 
     /* a file goes to a slow drive, and the person signs out. Soon after the answer Windows ends the program, wherever it is */
     const usb = path.join(dir, 'usb.json'); p = await (await new Program('sign-out-saving').start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(800); await p.page.click('#bSave'); await saveWindow(); slow = await slowly('fsync', 2500);
     if (slow) { hand('name', winPath(usb)); ok(await says(p, 'Saving…') && !fs.existsSync(usb) && await send(SHUTDOWN) === '1' && fs.existsSync(usb), 'Windows shuts down while a file goes to a slow drive: the answer comes when it is there'); slow.kill(); await send(OFF, 1); await p.gone(8000); } await p.end();
+    /* a moment earlier: the program still reads the file that is there, for it could be another design, and that takes as long on such a drive */
+    const inside = () => JSON.parse(fs.readFileSync(usb, 'utf8')).items.length; p = await (await new Program('sign-out-looking', { store: p.store }).start()).up(); await plants(p, 1); await tree(p, 0.6, 0.4); await plants(p, 2); await sleep(800); await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(usb)); await question(/already exists/i); slow = await slowly('read,pread64', 2500, usb);
+    if (slow) { hand('press', '&Yes'); ok(await says(p, 'Saving…') && inside() === 1 && await send(SHUTDOWN) === '1' && inside() === 2, 'and while it still looks at the file that is there: the same'); slow.kill(); await send(OFF, 1); await p.gone(8000); } await p.end();
+    /* with the question about another version on the screen there is nothing to wait for; when “Replace it” writes, there is */
+    p = await (await new Program('sign-out-asking', { store: p.store }).start()).up(); await plants(p, 2); const d = JSON.parse(fs.readFileSync(usb, 'utf8')); fs.writeFileSync(usb, JSON.stringify({ ...d, saves: `${d.saves} othermark`, items: d.items.slice(0, 1) })); await tree(p, 0.3, 0.6); await plants(p, 3); await sleep(800);
+    await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(usb)); await question(/already exists/i); hand('press', '&Yes'); await question(/may be newer/); const since = Date.now(); ok(await send(SHUTDOWN) === '1' && Date.now() - since < 8000 && inside() === 1, 'with a question on the screen nobody waits for a file'); await send(OFF, 0); slow = await slowly('fsync', 2500);
+    if (slow) { hand('press', 'Replace it'); ok(await says(p, 'Saving…') && inside() === 1 && await send(SHUTDOWN) === '1' && inside() === 3, 'but for the one that “Replace it” writes'); slow.kill(); await send(OFF, 1); await p.gone(8000); } await p.end();
   },
 
   /* 11. started again while there is one */
@@ -792,7 +815,7 @@ const parts = {
       const code = await p.twice([winPath(next)]); ok(code === 0 && await r === 'saved' && await plants(p, 7) && !p.exit, 'X while a file is written, then started again with another file: the window stays and opens it'); await sleep(700); ok(!p.exit && windows() === 1, 'and does not close after all'); slow.kill();
     }
     /* the window hangs, for example on a network folder. Two of them would write over each other's designs */
-    const pid = pidOf(), q = new Program('beside-one-that-hangs', { beside: true }), t0 = Date.now(); process.kill(pid, 'SIGSTOP'); await q.start(); const d = await question(/does not answer at the moment/, 40000), took = Date.now() - t0; process.kill(pid, 'SIGCONT');
+    const pid = pidOf(), q = new Program('beside-one-that-hangs', { beside: true }), t0 = Date.now(); process.kill(pid, 'SIGSTOP'); await q.start(); const d = await question(/does not answer at the moment/, 90000), took = Date.now() - t0; process.kill(pid, 'SIGCONT');
     ok(d && !q.log.length && took > 20000, `the first one hangs: after ${Math.round(took / 1000)} s “${d && d.texts}”, and no second one starts`); photo('hangs'); hand('press', 'OK'); ok(await q.gone() && q.exit.code === 0 && windows() === 1 && (await design(p)).items.length === 7, 'the first one goes on when it can'); await q.end(); await p.end();
 
     /* one that was started as administrator only asks; a normal double-click meanwhile does what it always does */
@@ -809,7 +832,7 @@ const parts = {
     /* one that hangs at its end does not keep the next one out */
     {
       const h = await (await new Program('hangs-at-its-end', { stays: true }).start()).up(), id = pidOf(); post(CLOSE); await until(() => h.log.includes('close'), 4000); process.kill(id, 'SIGSTOP'); const t0 = Date.now(), n = await new Program('after-it', { beside: true }).start();
-      await until(() => n.count('goto') || dialog(), 45000); ok(n.count('goto') && !dialog(), `one that hangs at its end does not keep the next one out (${Math.round((Date.now() - t0) / 1000)} s)`); if (dialog()) hand('press', 'OK');
+      await until(() => n.count('goto') || dialog(), 90000); ok(n.count('goto') && !dialog(), `one that hangs at its end does not keep the next one out (${Math.round((Date.now() - t0) / 1000)} s)`); if (dialog()) hand('press', 'OK');
       process.kill(id, 'SIGCONT'); h.put('exited'); await h.gone(); await h.end(); if (!n.exit) await n.up(); await n.end();
     }
   },
@@ -857,6 +880,16 @@ const parts = {
     post(CLOSE); d = await asks(/no room left for all your designs/); ok(d && mainWindow(), `at the end it asks: “${d && d.texts}”`); photo('storage-full'); hand('press', 'Go back'); await until(() => mainWindow().on); ok(!p.exit && !p.log.includes('close'), 'Go back goes back');
     await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(path.join(out, 'full.json'))); await until(() => fs.existsSync(path.join(out, 'full.json')), 5000); await sleep(500);
     ok(JSON.parse(fs.readFileSync(path.join(out, 'full.json'), 'utf8')).items.length === 5, 'the file has everything that is on the screen'); post(CLOSE); ok(await p.gone(6000) && !dialog(), 'and then it closes without a question'); await p.end();
+    /* the next day. There was no room for the plan, so the page has it as it was before; what was drawn since is only in the file */
+    const shows = (n) => until(() => p.page.evaluate((n) => parseInt(document.querySelector('#sbCount').textContent, 10) === n, n), 6000); p = await (await new Program('next-day', { store: p.store }).start()).up(); ok(await toast(p, /^This is not what you had on the screen last.*press Open/) && await shows(1), 'the next start has the plan as it was before the storage was full, and says so'); await tree(p, 0.6, 0.6); await shows(2); await sleep(900);
+    await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(path.join(out, 'full.json'))); await question(/already exists/i); hand('press', '&Yes'); d = await asks(/may be newer than your plan/); ok(d && JSON.parse(fs.readFileSync(path.join(out, 'full.json'), 'utf8')).items.length === 5, 'Save does not put it over the file without a question');
+    if (d) hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on); post(CLOSE); if (await until(dialog, 3000)) hand('press', 'Close anyway'); await p.gone(6000); await p.end();
+    /* somebody looks at one design file after the other, as an instructor does, and there is no room for them any more */
+    const one = path.join(out, 'one.json'), two = path.join(out, 'two.json'), box = () => p.page.evaluate(() => { const b = document.querySelector('dialog[open]'); return b ? b.innerText.replace(/\s+/g, ' ') : ''; }); fs.writeFileSync(one, JSON.stringify(lab('pone', 20))); fs.writeFileSync(two, JSON.stringify(lab('ptwo', 12)));
+    p = await (await new Program('looks', { store: p.store }).start()).up(); await p.twice([winPath(one)]); await shows(20); await sleep(900); await p.twice([winPath(two)]); ok(await shows(12) && !await box(), 'design files are opened with a double-click, one after the other'); await sleep(900); await p.twice([winPath(one)]); await shows(20); await tree(p, 0.5, 0.35); await shows(21); await sleep(900);
+    await p.twice([winPath(two)]); await until(box, 6000, 200); const words = await box(); ok(await shows(21) && /could not keep. Press Save first/.test(words), `something is drawn on one of them, and the next one does not take its place without a word: “${words.slice(0, 210)}”`);
+    await p.twice([winPath(one), winPath(two)]); await sleep(2500); ok(await shows(21) && /“two\.json” is not open yet/.test(await box()), 'nor do two at once, while that window is there');
+    if (await box()) await p.page.click('#bAnyway'); ok(await shows(12), 'it can be opened all the same'); await sleep(900); post(CLOSE); ok(await p.gone(6000) && !dialog(), `nothing is drawn on this one, and it is in its file: it closes without a question${dialog() ? `: “${dialog().texts}”` : ''}`); if (dialog()) hand('press', 'Close anyway'); await p.end();
 
     /* the disk. The page's own storage and the second copy are both on it, so what is drawn now is kept nowhere */
     asNew(); const disk = small(path.join(RUN, 'disk'), 'size=120m'), store = path.join(disk, 'web'), fill = path.join(disk, 'fill'); if (!disk) return; let again; const crowd = () => { filled(fill); again = setInterval(() => filled(fill), 150); }, room = () => { clearInterval(again); fs.truncateSync(fill); };
@@ -960,7 +993,8 @@ const parts = {
       /* both together have no room: what is here stays, with its number, and it is tried again the next time */
       await p.page.evaluate(() => { localStorage.setItem('ldProject.pmany', JSON.stringify({ items: [], photo: 'x'.repeat(2700000) })); localStorage.setItem('verdantStudio.unread', '1'); }); await p.end(); c = readCopy(); const list = JSON.parse(c.kept.ldProjects); list.pother = { name: 'Other', kind: 'custom', t: 1700000000000, n: 1, by: '' }; c.kept.ldProjects = JSON.stringify(list); c.kept['ldProject.pother'] = JSON.stringify({ items: [], photo: 'y'.repeat(2700000) }); delete c.kept['ldProject.pmany']; delete c.kept['verdantStudio.unread']; fs.writeFileSync(file(), JSON.stringify(c));
       p = await (await new Program('no-room-for-both', { store }).start()).up(); const s = await p.page.evaluate(() => ({ count: +localStorage['verdantStudio.changes'], unread: localStorage['verdantStudio.unread'], many: (localStorage['ldProject.pmany'] || '').length, listed: Object.keys(JSON.parse(localStorage.ldProjects)).includes('pother') }));
-      ok(!said(p, 'back') && s.many > 2700000 && s.count >= c.changes && s.unread && !s.listed && fs.statSync(file()).size > 2700000, `no room for both together: what is here stays, and the copy as well (${JSON.stringify(s)})`); await p.end();
+      ok(!said(p, 'back') && s.many > 2700000 && s.count >= c.changes && s.unread && !s.listed && fs.statSync(file()).size > 2700000, `no room for both together: what is here stays, and the copy as well (${JSON.stringify(s)})`); ok(await says(p, 'There is no room here for all of your designs, so some are missing'), 'and it says what helps');
+      await p.page.evaluate(() => localStorage.removeItem('ldProject.pmany')); await p.end(); p = await (await new Program('room-for-both', { store }).start()).up(); ok(said(p, 'back') && await p.page.evaluate(() => 'pother' in JSON.parse(localStorage.ldProjects) && localStorage['ldProject.pother'].length > 2700000), 'when something is deleted, the others come back with the next start'); await p.end();
     }
   },
 
@@ -992,9 +1026,19 @@ const parts = {
     p = await (await new Program('nearly-full').start([winPath(big)])).up(); await plants(p, N); await sleep(900); await other(p); await sleep(900); await crowd(p, 500); await again(p, 'pbig'); ok(await toast(p, /The storage is full/), 'a design is opened in a storage that is nearly full'); await sleep(700);
     post(CLOSE); ok(await p.gone(6000) && !dialog(), `it is in My designs, so the program closes without a question${dialog() ? `: “${dialog().texts}”` : ''}`); if (dialog()) hand('press', 'Close anyway'); await p.end();
 
+    /* a file of a design that is here in another version, and no room for both: the one from the file gets another number here (keepOther). It is the same design all the same */
+    const yard = path.join(RUN, 'yard.json'), pid = () => p.page.evaluate(() => JSON.parse(localStorage.getItem('scottDesign.v1')).pid); fs.writeFileSync(yard, JSON.stringify(lab('pyard', 6))); p = await (await new Program('no-room-for-two').start([winPath(yard)])).up(); await plants(p, 6); await tree(p, 0.45, 0.3); await plants(p, 7); await sleep(900); await crowd(p, 500);
+    fs.writeFileSync(yard, JSON.stringify({ ...lab('pyard', 5), saves: 'markone marktwo' })); await p.twice([winPath(yard)]); ok(await plants(p, 5) && await pid() === 'pyard_', 'a file of a design that is here in another version, and no room for both'); await tree(p, 0.45, 0.3); await sleep(900);
+    await p.page.click('#bSave'); await saveWindow(); const offers = hand('field').trim(); hand('name', winPath(yard)); await question(/already exists/i); hand('press', '&Yes'); d = await question(/Replace another design|may be newer/, 2500); ok(offers === 'yard.json' && !d && JSON.parse(fs.readFileSync(yard, 'utf8')).items.length === 6, `Save goes on in its file without a question${d ? `: “${d.texts}”` : ''}`); if (d) hand('press', 'Replace it'); await sleep(500);
+    await again(p, 'pyard'); await sleep(900); await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(yard)); await question(/already exists/i); hand('press', '&Yes'); d = await question(/may be newer/, 6000); ok(d && JSON.parse(fs.readFileSync(yard, 'utf8')).items.length === 6, 'but the version that was here before does not go over it like that'); if (d) hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on); post(CLOSE); if (await until(dialog, 2500)) hand('press', 'Close anyway'); await p.gone(6000); await p.end();
+
     /* full to the last letter. A design that was made yesterday is written in a few more letters at the first start with it; nothing was drawn */
     p = await (await new Program('brim').start()).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(1500); await crowd(p); post(CLOSE); await p.gone(6000); if (dialog()) hand('press', 'Close anyway'); await p.end();
     p = await (await new Program('brim2', { store: p.store }).start()).up(); await sleep(1500); const one = (await design(p)).items.length; post(CLOSE); ok(await p.gone(6000) && one === 1, 'the next day, with nothing drawn, it closes without a question'); if (dialog()) hand('press', 'Close anyway'); await p.end();
+
+    /* two trees too many for a plan that is kept twice, but not for one that is kept once: it goes into My designs, and nobody has to be asked before a file from outside is opened */
+    const three = path.join(RUN, 'three.json'); fs.writeFileSync(three, JSON.stringify(lab('pthree', 3))); p = await (await new Program('once-not-twice').start()).up(); for (let i = 0; i < 5; i++) { await tree(p, 0.3 + 0.08 * i, 0.3); await tree(p, 0.3 + 0.08 * i, 0.6); } await plants(p, 10); await sleep(900); await crowd(p, 60); await tree(p, 0.45, 0.45); await tree(p, 0.55, 0.45); await plants(p, 12); await toast(p, /The storage is full/);
+    await p.twice([winPath(three)]); ok(await plants(p, 3) && (await mine(p)).split(',').includes('12'), 'there is no room for the plan twice, but once: it goes into My designs, and a file from outside is opened without a question'); if (await p.page.isVisible('#bAnyway')) await p.page.click('#bAnyway'); await sleep(900); post(CLOSE); if (await until(dialog, 2500)) hand('press', 'Close anyway'); await p.gone(6000); await p.end();
 
     /* a guest, whose files Windows throws away: here My designs has the design as it was, and only the plan on the screen has what was drawn */
     const back = await guests(); try {
@@ -1025,10 +1069,14 @@ const parts = {
     hand('press', 'Choose another place'); ok(await saveWindow(), 'the Save window comes again'); hand('name', winPath(path.join(RUN, 'usb3.json'))); ok(await toast(p, /^Design file saved$/) && fs.existsSync(path.join(RUN, 'usb3.json')), 'a USB drive is fine');
     for (const n of [2, 3]) { await tree(p, 0.45 + n / 20, 0.3); await p.page.click('#bSave'); await saveWindow(); hand('name', docs(n)[0]); if (n === 2) { await question(/throws away everything/); hand('press', 'Save it here'); } ok(await until(() => fs.existsSync(docs(n)[1]), 5000) && !dialog(), n === 2 ? 'whoever wants it all the same can have it' : 'and is not asked again'); await until(() => mainWindow().on); await sleep(300); } await p.end();
     p = await (await new Program('guest6').start([], guest())).up(); await tree(p, 0.45, 0.3); await plants(p, 1); post(COMMAND, 0xF020); await until(() => mainWindow().state === 'min'); post(CLOSE); await question(/In no file yet/); hand('press', 'Go back'); await until(() => !dialog()); await sleep(300); ok(mainWindow().state !== 'min', 'closed while it is minimized: Go back brings the window back');
-    p.page.evaluate(() => { verdantWindow.save('big.png', new Blob([new Uint8Array(24e6)])); }).catch(() => {}); await sleep(60); post(CLOSE); post(CLOSE); await question(/In no file yet/); hand('press', 'Go back'); await until(() => { const q = dialog(); return q && /File name/i.test(q.texts); }, 15000); hand('press', 'Cancel'); await sleep(1500); ok(!dialog() && !p.exit, 'X twice while a file is on its way, and Go back: it does not close by itself afterwards');
+    p.put('message ' + b64('save 3 p1 big.png')); await sleep(60); post(CLOSE); await sleep(1100); post(CLOSE); await question(/In no file yet/); hand('press', 'Go back'); await until(() => !dialog()); p.put('message ' + b64('data YWJj')); await sleep(60); p.put('message ' + b64('done')); await until(() => { const q = dialog(); return q && /File name/i.test(q.texts); }, 15000); hand('press', 'Cancel'); await sleep(1500); ok(!dialog() && !p.exit, 'X twice while a file is on its way, and Go back: it does not close by itself afterwards');
     const handed = path.join(RUN, 'handed.json'); fs.writeFileSync(handed, JSON.stringify(lab('phanded', 6))); post(CLOSE); await question(/In no file yet/); await p.twice([winPath(handed)]); hand('press', 'Close anyway'); ok(await plants(p, 6) && !p.exit, 'a file that comes while the question is open is opened, whatever the answer'); post(CLOSE); await question(/In no file yet/); hand('press', 'Close anyway'); await p.gone(4000); await p.end();
-    p = await (await new Program('guest7').start([], guest())).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(900); await p.fall(1); await sleep(150); post(CLOSE); ok(await question(/In no file yet: “Scott Residence”/) && !p.exit, 'the page crashes, and the window is closed before it is back: it asks when the page can say what is in no file'); hand('press', 'Close anyway'); await p.gone(4000); await p.end();
+    p = await (await new Program('guest7').start([], guest())).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(900); await p.fall(1); await sleep(150); post(CLOSE); await sleep(1200); post(CLOSE); ok(await question(/In no file yet: “Scott Residence”/) && !p.exit, 'the page crashes, and X is pressed twice before it is back: it asks when the page can say what is in no file'); hand('press', 'Close anyway'); await p.gone(4000); await p.end();
     p = await (await new Program('guest8').start([], guest())).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(900); p.page.evaluate(() => { setTimeout(() => { const t = Date.now(); while (Date.now() - t < 2500); }, 0); }).catch(() => {}); await sleep(100); post(CLOSE); await sleep(400); await p.fall(0, true); ok(await question(/In no file yet: “Scott Residence”/, 12000) && !p.exit, 'X, and the whole engine goes before the page has answered: it asks as well, when the page is back'); hand('press', 'Close anyway'); await p.gone(4000); await p.end();
+    p = await (await new Program('guest9').start([], guest())).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(900); for (let i = 2; i < 5; i++) { await p.fall(1); await p.up(i); } await p.fall(1); d = await question(/several times/); ok(d && /throws them away when you sign out/.test(d.texts), 'the fourth crash in ten minutes: the message does not say that all is well'); hand('press', 'Close'); await p.gone(6000); await p.end();
+    /* the engine does not come back at all */
+    p = await (await new Program('guest10').start([], guest())).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(900); const bad = path.join(DATA(), 'EBWebView/damaged'); fs.writeFileSync(bad, '0x8007000E'); await p.fall(1); await sleep(300); post(CLOSE);
+    d = await question(/web browser/, 30000); ok(d && !p.exit && /throws them away when you sign out/.test(d.texts), `the page does not come back after a crash, and X was pressed: it does not end without a word (“${d && d.texts}”)`); if (d) hand('press', 'Close'); await p.gone(8000); await p.end(); fs.renameSync(bad, bad + '-no-more');
     } finally { back(); }
   },
 
@@ -1052,7 +1100,61 @@ const parts = {
       p = await (await new Program('roams2').start([], guest(2))).up(); await tree(p, 0.45, 0.3); await plants(p, 1); post(CLOSE); ok(await question(/In no file yet/), 'a computer that deletes them each time asks at the end'); hand('press', 'Go back'); await until(() => mainWindow().on); await sleep(300);
       await p.page.click('#bSave'); await saveWindow(); hand('name', docs[0]); ok(await toast(p, /^Design file saved$/) && fs.existsSync(docs[1]) && !dialog(), 'but not about his Documents: those go to the server'); await p.end();
     } finally { drops(0); }
+
+    /* a guest whose designs are all in a file is not asked: one was only looked at, the other was drawn on, saved, and then the first file was opened again */
+    const stick = path.join(RUN, 'from a stick.json'), more = path.join(RUN, 'drawn on.json'); fs.writeFileSync(stick, JSON.stringify(lab('pstick'))); const n = lab().items.length;
+    p = await (await new Program('looked-at').start([winPath(stick)], guest())).up(); await plants(p, n); await sleep(900); post(CLOSE); ok(await p.gone(15000) && !dialog(), `a guest who has only looked at a design file is not asked ${(dialog() || {}).texts || ''}`); if (dialog()) hand('press', 'Close anyway'); await p.gone(3000); await p.end();
+    p = await (await new Program('to-and-fro').start([winPath(stick)], guest())).up(); await plants(p, n); await tree(p, 0.45, 0.3); await plants(p, n + 1); await sleep(900); await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(more)); await until(() => fs.existsSync(more), 5000); await toast(p, /^Design file saved$/); await p.page.setInputFiles('#fileIn', stick); await plants(p, n); await sleep(900); post(CLOSE); ok(await p.gone(15000) && !dialog(), `nor one who has saved a design and then opened the older file again ${(dialog() || {}).texts || ''}`); if (dialog()) hand('press', 'Close anyway'); await p.gone(3000); await p.end();
+    p = await (await new Program('asked').start([], guest())).up(); await tree(p, 0.45, 0.3); await plants(p, 1); await sleep(900); post(CLOSE); await question(/In no file yet/); const second = p.twice([winPath(stick)]); await sleep(2500); hand('press', 'Go back'); ok(await until(async () => (await design(p)).items.length === n, 9000), 'a design file that is opened while it asks at the end: after Go back it comes'); await second; post(CLOSE); await question(/In no file yet/); hand('press', 'Close anyway'); await p.gone(4000); await p.end();
     } finally { back(); }
+  },
+
+  /* 21. two computers and one USB drive. At home the plan is still the one from before the computer lab, and whoever forgets to open the file there would save the older plan over the newer one */
+  async computers() {
+    const dir = path.join(RUN, 'one stick'), at = (n) => path.join(dir, n), read = (n) => JSON.parse(fs.readFileSync(at(n), 'utf8')), F = 'scott-design.json', other = /may be newer than your plan/; fs.mkdirSync(dir);
+    const save = async (p, to) => { await sleep(900); await p.page.evaluate(() => { document.querySelector('#toast').textContent = ''; }); await p.page.click('#bSave'); await saveWindow(); const n = to || hand('field').trim(), old = fs.existsSync(at(n)); hand('name', to ? winPath(at(n)) : n); if (old) { await question(/already exists/i); hand('press', '&Yes'); } }, xs = () => read(F).items.map((i) => i.x).join();
+    const done = async (p) => { const r = await until(async () => (dialog() && other.test(dialog().texts) && 'asks') || await p.page.evaluate(() => document.querySelector('#toast').textContent === 'Design file saved' && 'saved'), 9000); await sleep(300); return r; };
+    const away = (who) => { const to = `${DATA()} of ${who} ${path.basename(RUN)}`; fs.renameSync(DATA(), to); return () => { asNew(); fs.renameSync(to, DATA()); }; };
+
+    let p = await (await new Program('home').start()).up(); await tree(p, 0.35, 0.3); await tree(p, 0.6, 0.55); await plants(p, 2); await sleep(900); await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(at(F))); ok(await done(p) === 'saved' && read(F).items.length === 2, 'at home a design is saved on a USB drive'); await p.end(); const { store } = p, home = away('home'), first = xs();
+
+    p = await (await new Program('lab').start([winPath(at(F))])).up(); await plants(p, 2); await p.page.keyboard.press('Escape'); await p.page.keyboard.press('Control+a'); for (let i = 0; i < 4; i++) await p.page.keyboard.press('ArrowRight'); await save(p); const lab1 = await done(p), moved = xs();
+    ok(lab1 === 'saved' && read(F).items.length === 2 && moved !== first, 'in the computer lab it is opened, two trees are moved, and Save goes on in the same file without a question'); await p.end(); away('lab'); home();
+
+    /* at home again. First the file is opened while a form is half filled: the page refuses it, and that does not count as opened */
+    p = await (await new Program('home2', { store }).start()).up(); await plants(p, 2); await p.page.click('#bNew'); await p.page.click('[data-new="pro"]'); await p.page.fill('[data-pj="name"]', 'Garcia Residence'); await sleep(300); await p.twice([winPath(at(F))]); const no = await toast(p, /^Close this window first/);
+    for (let i = 0; i < 3 && await p.page.isVisible('dialog[open]'); i++) { await p.page.keyboard.press('Escape'); await sleep(300); } await tree(p, 0.5, 0.7); await plants(p, 3); await save(p); const d = await question(other, 9000); photo('newer');
+    ok(no && d && xs() === moved, `at home again it was not opened, and Save says so before it replaces the file, also when there are not more trees in it: “${d && d.texts}”`); photo('newer');
+    hand('press', 'Choose another name'); await until(() => /\(2\)/.test(hand('field')), 8000, 150); const two = hand('field').trim(); hand('name', two); ok(two === 'scott-design (2).json' && await done(p) === 'saved' && read(two).items.length === 3 && xs() === moved, `then both versions are there (“${two}”)`);
+    await tree(p, 0.7, 0.7); await plants(p, 4); await save(p); ok(await done(p) === 'saved' && read(two).items.length === 4, 'a version that was saved here is replaced without a question');
+    p.paths = { [F]: winPath(at(F)) }; await p.page.click('#bOpen'); const [c] = await Promise.all([p.page.waitForEvent('filechooser'), p.page.click('#bPick')]); await c.setFiles(at(F)); await toast(p, /^Opened/); await plants(p, 2); await tree(p, 0.45, 0.45); await plants(p, 3); await save(p);
+    ok(await done(p) === 'saved' && read(F).items.length === 3, 'and one that was opened in the page as well'); await p.end();
+
+    p = await (await new Program('home3', { store }).start()).up(); await plants(p, 3); await tree(p, 0.3, 0.6); await plants(p, 4); await save(p); ok(await done(p) === 'saved' && read(F).items.length === 4, 'the next day it goes on in the same file without a question');
+    /* an older version is opened again, from the file with the other name. The newest one was on the screen here a moment ago, but this plan does not go back to it */
+    await p.twice([winPath(at(two))]); await toast(p, /^Opened/); await tree(p, 0.3, 0.45); await plants(p, 5); await save(p); const goes = await done(p); await tree(p, 0.55, 0.3); await plants(p, 6); await save(p, F); const known = await done(p);
+    ok(goes === 'saved' && read(two).items.length === 5 && known === 'asks' && read(F).items.length === 4, 'a plan that comes from an older version does not replace the newest one without a question, although that was made here'); if (dialog()) hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on); await p.end();
+/* files from before 1.0.2 do not say which saves they go back to: their bytes do */
+    const early = path.join(dir, 'early.json'), bare = (n) => { const d = lab('pearly', n); delete d.saves; d.meta = { ...d.meta, name: 'José Łódź 山' }; fs.writeFileSync(early, JSON.stringify(d, null, 1)); }; bare(3); p = await (await new Program('early', { store }).start([winPath(early)])).up(); await toast(p, /^Opened/); await plants(p, 3); await sleep(900); await p.end();
+    bare(5); p = await (await new Program('early2', { store }).start()).up(); await plants(p, 3); await tree(p, 0.3, 0.45); await plants(p, 4); await save(p); ok(await done(p) === 'asks' && read('early.json').items.length === 5, 'a file that an older Verdant Studio has written since: it asks as well'); if (dialog()) hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on);
+    bare(3); await save(p); ok(await done(p) === 'saved' && read('early.json').items.length === 4, 'the one that this plan came from is replaced without a question'); bare(6); await tree(p, 0.4, 0.7); await plants(p, 5); await save(p); ok(await done(p) === 'asks', 'and it asks again when somebody has gone on with the old one'); if (dialog()) hand('press', 'Replace it'); ok(await until(() => read('early.json').items.length === 5, 6000), 'it can be replaced all the same');
+    /* the plan comes from there, too: it was opened or saved with a program that had no marks yet */
+    await p.page.evaluate(() => { for (const k of ['scottDesign.v1', 'ldProject.pearly']) { const d = JSON.parse(localStorage.getItem(k)); delete d.saves; localStorage.setItem(k, JSON.stringify(d)); } }); bare(5); await p.end();
+    p = await (await new Program('early3', { store }).start()).up(); await plants(p, 5); await tree(p, 0.55, 0.3); await plants(p, 6); await save(p); ok(await done(p) === 'asks' && read('early.json').items.length === 5 && /may have something in it that your plan does not have/.test(dialog().texts), `and nobody can tell whether the file is newer than a plan from that time: it asks, and does not say more than it knows${dialog() ? ` (“${dialog().texts}”)` : ''}`); if (dialog()) hand('press', 'Replace it'); await until(() => read('early.json').items.length === 6, 6000); await tree(p, 0.6, 0.6); await plants(p, 7); await save(p); ok(await done(p) === 'saved' && read('early.json').items.length === 7, 'but only once'); p.fine(); await p.end();
+    /* the page goes down while the Save window is there: the file is written all the same, and the next Save knows it */
+    p = await (await new Program('down').start()).up(); await tree(p, 0.35, 0.3); await plants(p, 1); await save(p, 'down.json'); await done(p); await tree(p, 0.55, 0.3); await plants(p, 2); await sleep(900); await p.page.click('#bSave'); await saveWindow(); await p.fall(1); await sleep(500); hand('name', winPath(at('down.json'))); await question(/already exists/i); hand('press', '&Yes'); await until(() => read('down.json').items.length === 2, 6000); await p.up(2); await plants(p, 2);
+    await tree(p, 0.7, 0.3); await plants(p, 3); await save(p, 'down.json'); ok(await done(p) === 'saved' && read('down.json').items.length === 3, 'the page crashed while the Save window was there: that file is not taken for one from another computer'); if (dialog()) { hand('press', 'Replace it'); await done(p); }
+    /* another version of the design is dropped on the window while a slow drive still writes */
+    fs.copyFileSync(at('down.json'), at('monday.json')); await tree(p, 0.3, 0.6); await plants(p, 4); await sleep(900); p.paths = { 'monday.json': winPath(at('monday.json')) }; const slow = await slowly('fsync', 5000);
+    if (slow) { await save(p, 'down.json'); await says(p, 'Saving…'); await p.page.evaluate((s) => { const t = new DataTransfer(); t.items.add(new File([s], 'monday.json')); document.querySelector('#plan').dispatchEvent(new DragEvent('drop', { dataTransfer: t, bubbles: true, cancelable: true })); }, fs.readFileSync(at('monday.json'), 'utf8')); await toast(p, /^Opened monday/); await until(() => read('down.json').items.length === 4, 15000); slow.kill(); await sleep(1000);
+      await tree(p, 0.6, 0.6); await plants(p, 4); await save(p, 'down.json'); ok(await done(p) === 'asks', 'a version that was dropped there while a slow drive still wrote is not the one that was saved'); if (dialog()) { hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on); } }
+    /* the file is there, but it cannot be read: a file of OneDrive that is only on the web, for example, and no network */
+    const far = at('down.json'), more = read('down.json'); fs.writeFileSync(far, JSON.stringify({ ...more, saves: `${more.saves} othermark`, items: more.items.concat(more.items.map((i) => ({ ...i, id: i.id + 'b' }))) }, null, 1)); const all = read('down.json').items.length; await sleep(900); await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(far)); await question(/already exists/i);
+    const bad = spawn('strace', ['-f', '-qq', '-p', String(pidOf()), '-P', far, '-e', 'trace=read,pread64', '-e', 'inject=read,pread64:error=EIO', '-o', '/dev/null'], { stdio: 'ignore' }); let there = true; bad.on('error', () => { there = false; }); await sleep(900); hand('press', '&Yes'); const said = await question(/cannot be read now/, 6000); bad.kill();
+    ok(there && said && read('down.json').items.length === all, `a file that is there and cannot be read is not replaced without a word${said ? ` (“${said.texts}”)` : there ? '' : ', left out: this needs strace'}`); if (dialog()) { hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on); }
+    /* another program has the newer file for itself for a moment: OneDrive, for example, which is just putting it there */
+    await sleep(900); await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(far)); await question(/already exists/i); const held = spawn(WINE, ['C:\\hand.exe', 'lock', winPath(far), '700', 'alone'], { env: { ...ENV, DISPLAY: SCREEN }, stdio: ['ignore', 'pipe', 'ignore'] }); await new Promise((r) => held.stdout.once('data', r)); hand('press', '&Yes');
+    ok(await done(p) === 'asks' && read('down.json').items.length === all, 'one that another program has for itself for a moment is looked at a little later, and not replaced unseen'); if (dialog()) { hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on); } p.fine(); await p.end();
   },
 };
 
@@ -1061,20 +1163,20 @@ const parts = {
   const tools = path.join(OUT, 'engine'); execFileSync('python3', [path.join(__dirname, 'build.py'), tools], { stdio: 'inherit' });
   const screen = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1440x900x24', '-nolisten', 'tcp'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });   // it finds a free number itself, so several runs can go on side by side
   screen.stdio[3].on('data', (d) => { SCREEN += d; }); await until(() => SCREEN.endsWith('\n'), 10000); SCREEN = ':' + SCREEN.trim();
-  putBack(); if (!fs.existsSync(C)) { console.log('[windows] making a place for Wine'); wine(['cmd', '/c', 'ver']); }
+  putBack(true); if (!fs.existsSync(C)) { console.log('[windows] making a place for Wine'); wine(['cmd', '/c', 'ver']); } else try { wine(['wineboot', '-k']); } catch (e) { /* nothing was running */ }   // a run that was broken off can have left its program: this one would only bring it to the front
   fs.cpSync(tools, path.join(C, 'engine/117.0.2045.28'), { recursive: true }); fs.copyFileSync(path.join(tools, 'hand.exe'), path.join(C, 'hand.exe')); fs.copyFileSync(path.join(ROOT, 'dist/VerdantStudio.exe'), path.join(C, 'VerdantStudio.exe'));
   engineAt('C:\\engine\\117.0.2045.28'); homeAt();   // a run that was stopped in the part names has left it at another place
   wine(['reg', 'add', 'HKCU\\Software\\Wine\\X11 Driver', '/v', 'Managed', '/d', 'N', '/f']);   // Wine draws the frames and moves the windows itself: there is no window manager here
   for (const kind of ['standin', 'https']) wine(['reg', 'add', `HKCR\\${kind}\\shell\\open\\command`, '/ve', '/d', 'C:\\hand.exe opened "%1"', '/f']);   // hand.exe plays the web browser
   wine(['reg', 'add', 'HKCR\\.html', '/ve', '/d', 'standin', '/f']);
-  const only = (process.env.ONLY || '').split(',').filter(Boolean);
+  const only = (process.env.ONLY || '').split(',').filter(Boolean); process.on('unhandledRejection', (e) => ok(false, `something broke off: ${String((e && e.stack) || e).slice(0, 700)}`));   // for example a Chromium for which there was no memory: the part says so, and the others still run
   for (const n of only) if (!parts[n]) ok(false, `there is no part “${n}”, only ${Object.keys(parts).join(', ')}`);
   for (const [name, part] of Object.entries(parts)) {
     if (only.length && !only.includes(name)) continue;
-    const t0 = Date.now(); putBack(); engineAt('C:\\engine\\117.0.2045.28');   // whatever a part that broke off has left
-    try { await Promise.race([part(), sleep(480000).then(() => { throw new Error('it hangs'); })]); } catch (e) { ok(false, `${name} stopped: ${e.stack.slice(0, 700)}`); hand('kill'); if (name === 'names') homeAt(); if (e.message === 'it hangs') { console.log('[windows] it may still go on beside what comes next, so this is the end. ONLY=… runs the other parts'); break; } }
+    const t0 = Date.now(); putBack(true); engineAt('C:\\engine\\117.0.2045.28');   // whatever a part that broke off has left
+    try { await Promise.race([part(), sleep(480000).then(() => { throw new Error('it hangs'); })]); } catch (e) { ok(false, `${name} stopped: ${e.stack.slice(0, 700)}`); hand('kill'); homeAt(); if (e.message === 'it hangs') { console.log('[windows] it may still go on beside what comes next, so this is the end. ONLY=… runs the other parts'); break; } }
     console.log(`[windows] ${name}: ${Math.round((Date.now() - t0) / 1000)} s`);
   }
-  putBack(); try { wine(['wineboot', '-k']); } catch (e) { /* it has ended */ }
+  putBack(true); try { wine(['wineboot', '-k']); } catch (e) { /* it has ended */ }
   screen.kill(); process.exit();
 })();

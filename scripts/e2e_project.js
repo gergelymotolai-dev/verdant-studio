@@ -11,7 +11,7 @@ const ok = (c, m) => { if (!c) process.exitCode = 1; console.log((c ? '[project]
 const errs = [], reqs = [];
 async function open(b, w, h) {
   const ctx = await b.newContext({ viewport: { width: w, height: h }, offline: true, acceptDownloads: true }), p = await ctx.newPage();
-  p.setDefaultTimeout(60000);
+  p.setDefaultTimeout(180000);
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
   await p.goto(URL); await p.waitForTimeout(300);
@@ -62,8 +62,8 @@ async function setupPart(b) {
   ok(Object.keys(houses).every((k) => sizes[k] === houses[k]), 'every house shape has the right footprint: ' + JSON.stringify(sizes));
   await p.selectOption('[data-pj="cars"]', '3');
   ok(/Garage 864/.test(await p.facts()), 'a three-car garage is 36 × 24 ft');
-  await p.fill('[data-house="w"]', '150'); await p.waitForTimeout(150);
-  ok(/crosses the property line/.test(await p.textContent('#pjNotes')), 'a house that is too wide for the lot gives a warning');
+  await p.fill('[data-house="w"]', '150');
+  ok(await p.waitForFunction(() => /crosses the property line/.test(document.getElementById('pjNotes').textContent), null, { timeout: 10000 }).then(() => true, () => false), 'a house that is too wide for the lot gives a warning');
   /* street sides: the driveway and the front door follow the street */
   for (const side of ['top', 'left', 'right', 'bottom']) {
     await p.setup(); await p.step(1); await p.tile('rect'); await p.selectOption('[data-pj="street"]', side);
@@ -128,6 +128,11 @@ async function planPart(b) {
   ok(Math.abs(a1[0] - B[0]) < 0.1 && Math.abs(c1[0] - B[0]) < 0.1, 'dragging its gold dot slides the door around the corner to another wall');
   await p.click(`[data-doordel="${H.doors.length - 1}"]`); s = await p.st();
   ok(get('HOUSE').doors.length === doors, 'a door can be removed');
+  { const spots = (h) => h.doors.map((d) => { const q = h.pts[d.e], r = h.pts[(d.e + 1) % h.pts.length]; return [q[0] + (r[0] - q[0]) * d.t, q[1] + (r[1] - q[1]) * d.t]; }), off = (x, y) => Math.max(...x.map((q, i) => Math.hypot(q[0] - y[i][0], q[1] - y[i][1])));
+    H = get('HOUSE'); const d = H.doors[0], q = H.pts[d.e], r = H.pts[(d.e + 1) % 8], on = (t) => [q[0] + (r[0] - q[0]) * t, q[1] + (r[1] - q[1]) * t], grip = async (k, o) => { const g = await p.locator(`[data-h="${k}"]`).first().boundingBox(); await p.mouse.click(g.x + g.width / 2, g.y + g.height / 2, o); await p.waitForTimeout(80); s = await p.st(); return get('HOUSE'); };
+    await p.drag(on(d.t), on(0.2)); s = await p.st(); const s0 = spots(get('HOUSE')), more = await grip('m' + d.e); await grip('v' + (d.e + 1), { button: 'right' }); await p.locator('.ctx.open [data-m]', { hasText: 'Delete this point' }).click(); await p.waitForTimeout(80); s = await p.st(); const less = get('HOUSE');
+    ok(more.pts.length === 9 && less.pts.length === 8 && off(s0, spots(more)) < 0.3 && off(s0, spots(less)) < 0.3, `a corner is put into a wall and taken away again: the doors keep their place (${off(s0, spots(more)).toFixed(1)} and ${off(s0, spots(less)).toFixed(1)} ft off)`);
+    await p.drag(on(0.2), on(d.t)); s = await p.st(); }
   await p.fill('[data-bturn]', '15'); await p.click('[data-bturnby]'); s = await p.st(); H = get('HOUSE');
   ok(Math.abs(Math.atan2(H.pts[1][1] - H.pts[0][1], H.pts[1][0] - H.pts[0][0]) * 180 / Math.PI - 15) < 0.4 && await p.locator('[data-bs="w"]').count() === 1, 'the house turns by 15° and keeps its size fields');
   await p.keyboard.press('Escape');

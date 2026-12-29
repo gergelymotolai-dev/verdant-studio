@@ -30,7 +30,7 @@
           next.ldProjects = JSON.stringify(mine);
         } else if (n > changes() || (n === changes() && (Object.keys(kept).some((k) => kept[k] !== now[k]) || Object.keys(now).some((k) => k !== UNREAD && !(k in kept))))) next = { ...kept, [COUNT]: n };   // the same number, too: the engine can have lost something in the middle, also that a design was deleted
         else if (n) { const mine = list(now), its = list(kept); for (const id in mine) if (its[id] && its[id].t === mine[id].t && kept[P + id] && ![kept[P + id], kept[PLAN]].includes(now[P + id])) next = { ...next, [P + id]: kept[P + id] }; }   // the same here
-        if (next !== now) { try { delete next[UNREAD]; put(next); } catch (e) { put(now); throw e; } say('back'); }   // no room for both: as it was
+        if (next !== now) { try { delete next[UNREAD]; put(next); } catch (e) { put(now); sessionStorage.setItem('full', 1); throw e; } say('back'); }   // no room for both: as it was, and the page says so
         localStorage.removeItem(UNREAD);
       } catch (e) { if (!now[UNREAD]) localStorage.setItem(UNREAD, changes()); }   // then the copy stays as it is this time, and the next start knows how far the engine was
       finally { location.replace('/'); }
@@ -95,26 +95,28 @@
       going.set(key, r);
       return r;
     },
+    /* A design from this file is on the screen, says the page: it does not take every file. Save goes on in it then, and not in the one of another version. The page cannot see where it lies, but the engine tells
+     * the program (from 2023 on; an older one does not: then Save offers a name of its own). id: the number that the design has here */
+    opened(file, id) {
+      const one = origins.get(file) || file; ids.add(id);
+      if (one > 0) say(`opened ${one} ${id}`); else try { host.postMessageWithAdditionalObjects(`from ${id}`, [one]); } catch (e) { say(`from ${id}`); }
+    },
+    /* did it come from outside, dropped on the window or opened in Windows? The page asks before such a file takes the place of a plan that is kept nowhere */
+    outside: (file) => origins.has(file),
     /* the version of the program and the licenses of its parts */
     about: () => fetch('/licenses.txt').then((r) => r.text()),
   };
 
-  /* Save goes on in the file that a design was opened from, not in the one of another version. The page cannot see where that lies, but the engine tells the program (from 2023 on; an older one does not: then
-   * Save offers a name of its own) */
-  async function from(file) {
-    const [, id] = /"pid"\s*:\s*"([\w-]+)"/.exec(await file.slice(0, 1000).text().catch(() => '')) || [], text = `from ${id}`;
-    if (id) try { host.postMessageWithAdditionalObjects(text, [file]); } catch (e) { say(text); }
-  }
-  addEventListener('change', (e) => { if (e.isTrusted && e.target.id === 'fileIn' && e.target.files[0]) from(e.target.files[0]); }, true);
   /* a file goes the way of one chosen in the Open window, with the same checks and the same messages. Several of them go in the order in which they came: the last one stays on the screen, the others are
    * under My designs, and a line says so */
-  let opening = Promise.resolve(), waiting = 0, came = 0, opened = 0;
-  function open(get) {
-    waiting++;
+  const origins = new WeakMap();   // a file as the page has it -> the one that was dropped, or the number of one that the program hands out
+  let opening = Promise.resolve(), waiting = 0, came = 0, opened = 0; const ids = new Set();   // ids: which designs are in them
+  function open(get, number) {
+    if (!waiting++) ids.clear();
     opening = opening.then(async () => {
       const file = await get(), input = document.getElementById('fileIn'), t = new DataTransfer();
       if (!file || !input) return;
-      t.items.add(file); input.files = t.files; came++;
+      t.items.add(file); input.files = t.files; came++; origins.set(input.files[0], number || file);
       input.dispatchEvent(new Event('change', { bubbles: true }));
       const pause = (ms) => new Promise((r) => setTimeout(r, ms)), there = () => document.getElementById('toast').textContent.startsWith(`Opened ${file.name}`);
       await Promise.race([file.text(), pause(15000)]);   // the page reads it in the same way, at the same time
@@ -122,7 +124,7 @@
       if (there()) opened++;
     }).catch(() => {}).then(() => {   // one that cannot be read is still where it was
       if (--waiting) return;
-      if (came > 1 && opened) hint(`${opened < came ? `Only ${opened} of ${came} files could be opened.` : `${came} files were opened.`}${opened > 1 ? ' The last one is on the screen, the others are under File → My designs.' : ''}`);
+      if (came > 1 && opened) hint(`${opened < came ? `Only ${opened} of ${came} files could be opened.` : `${came} files were opened.`}${opened < 2 ? '' : ids.size < opened ? ' The last one is on the screen. Files that began as the same design take each other’s place here: open those one at a time.' : ' The last one is on the screen, the others are under File → My designs.'}`);
       came = opened = 0;
     });
   }
@@ -132,7 +134,7 @@
     if (what === 'hint') hint(rest);
     if (what === 'open') {   // “open 3 My yard.json”: the program hands the file out under /open/3
       const [, id, name] = /^(\d+) ([^]*)$/.exec(rest);
-      open(async () => { const r = await fetch(`/open/${id}`); return r.ok && new File([await r.blob()], name, { type: 'application/json' }); });
+      open(async () => { const r = await fetch(`/open/${id}`); return r.ok && new File([await r.blob()], name, { type: 'application/json' }); }, +id);
     }
     if (what === 'keep' || what === 'leave') {   // the computer may be off in a moment, or the database has just been away; the program is about to end (“wipes” after it: on a computer that then throws everything away)
       whole(true); dispatchEvent(new Event('pagehide'));   // the page writes what it has not written yet
@@ -142,13 +144,16 @@
     }
   });
 
-  /* a line in the look of the page's own messages, for things that the page does not know of */
+  /* a line in the look of the page's own messages, for things that the page does not know of. One at a time: a new one takes the place of the last one, and the same again only stays longer */
+  let line = null, end = 0;
   function hint(text) {
-    const d = document.createElement('div');
-    d.setAttribute('role', 'status'); d.textContent = text;
+    const d = document.createElement('div'), box = document.querySelector('#dlg[open]') || document.querySelector('dialog[open]') || document.body;   // like the page's own messages: an open window would cover it
+    clearTimeout(end); end = setTimeout(() => line.remove(), 2000 + 60 * text.length);
+    if (line && line.textContent === text && line.parentNode === box) return;
+    if (line) line.remove();
+    line = d; d.setAttribute('role', 'status'); d.textContent = text;
     d.style.cssText = 'position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:9999;pointer-events:none;background:#111210;border:1px solid #4A4C46;color:#fff;padding:7px 14px;border-radius:3px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.4)';
-    (document.querySelector('#dlg[open]') || document.querySelector('dialog[open]') || document.body).appendChild(d);   // like the page's own messages: an open window would cover it
-    setTimeout(() => d.remove(), 2000 + 60 * text.length);
+    box.appendChild(d);
   }
 
   /* anything that is dropped would take the place of the program. A field for files (the photo to trace) may have it */
@@ -158,7 +163,7 @@
     e.preventDefault();
     const f = t.files[0], field = f && !/\.json$/i.test(f.name) && document.querySelector('dialog[open] input[type="file"]');   // the photo for a new project, dropped beside its field
     if (what === 'dragover') t.dropEffect = file ? 'copy' : 'none';
-    else if (field) { field.files = t.files; field.dispatchEvent(new Event('change', { bubbles: true })); } else for (const one of [...t.files]) { from(one); open(() => one); }
+    else if (field) { field.files = t.files; field.dispatchEvent(new Event('change', { bubbles: true })); } else for (const one of [...t.files]) open(() => one);
   }, true);
 
   /* Ctrl and the wheel, or a pinch, zoom the plan and never the whole program: there is no browser menu to take that back */
@@ -172,5 +177,6 @@
     e.preventDefault();
   });
 
-  addEventListener('load', () => { say('ready'); if (unread) hint('The second copy of your designs could not be read. If a design is missing, close the program and start it again. Use Save to keep designs as files.'); });
+  addEventListener('load', () => { say('ready'); if (unread) hint(sessionStorage.getItem('full') ? 'There is no room here for all of your designs, so some are missing. Save the ones you see as files and delete them under File → My designs. Then close the program and start it again: the others come back.'
+    : 'The second copy of your designs could not be read. If a design is missing, close the program and start it again. Use Save to keep designs as files.'); });
 })();

@@ -150,6 +150,10 @@ function buildingPolys() {
   return b;
 }
 let state = blankState();
+/* The marks of the saves that the plan on the screen goes back to, the latest last (`markOf` of the plan at that time). The design carries them on, in the storage and in its files, from computer to computer. So
+ * the Windows program can see whether the file that Save is about to replace has something in it that this plan does not have (`lost` in windows/main.cpp). They are not in `state`: undo does not take a save
+ * back, and versions that differ only in this are the same (`plain`) */
+let saves = '';
 let sel = [];                      // selected ids
 let tool = 'select';
 const curSp = Object.assign({}, SP_DEFAULT);
@@ -199,8 +203,11 @@ function fromSnapshot(s) {
   if (im && imgPool.has(im.src)) im.src = imgPool.get(im.src);
   return st;
 }
-/* the full text of a snapshot, photo included, for saving */
-const fullText = (s) => (imgPool.size && s.indexOf('\\u0001img:') >= 0 ? JSON.stringify(fromSnapshot(s)) : s);
+/* the full text of a snapshot of the plan on the screen, photo and marks included, for the storage */
+function fullText(s) {
+  const t = imgPool.size && s.indexOf('\\u0001img:') >= 0 ? JSON.stringify(fromSnapshot(s)) : s;
+  return saves ? `${t.slice(0, -1)},"saves":"${saves}"}` : t;
+}
 function commit(label) {
   if (tidyBg()) renderPlan();
   clearTimeout(commitTimer); commitTimer = null; stateRev++;
@@ -265,6 +272,13 @@ function store(write, pid) {
     }
   }
 }
+/* '1' or '2': there was no room for what is on the screen, so the next start opens something older. It says so then, until that is drawn on or a design is opened. '2': it is in My designs. '3': it is there,
+ * and what the next start would open is an older version of the same design: then it takes the one in My designs, or the older one would go over it there. This is one letter from the first change on: there is room
+ * for that in a full storage, too */
+const OLDER_KEY = 'scottDesign.older'; let starting = true;
+function older(v) {
+  try { const was = localStorage.getItem(OLDER_KEY); if (v && v !== was && !(starting && v === '0')) localStorage.setItem(OLDER_KEY, v); return was; } catch (e) { return ''; }   // nothing is kept here
+}
 function flushProj() {
   clearTimeout(projTimer); projTimer = 0;
   const p = projPending;
@@ -276,14 +290,16 @@ function flushProj() {
       idx[p.pid] = Object.assign(p.entry, { file, saved });
       localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
     }, p.pid);
-    projPending = null; projText = p.text; if (p.ok) storageFine();
-  } catch (e) { try { if (!readIndex()[p.pid]) localStorage.removeItem(PROJ_KEY(p.pid)); } catch (x) { /* nothing is kept here */ } storageFull(e); }   // a text without a line in the list would never be found again. It is still pending: planKept tries it again
+    projPending = null; projText = p.text; if (p.ok) storageFine(); else older(pidIn(localStorage.getItem(STORE_KEY)) === p.pid ? '3' : '2');
+  } catch (e) { if (!p.ok) older('1'); try { if (!readIndex()[p.pid]) localStorage.removeItem(PROJ_KEY(p.pid)); } catch (x) { /* nothing is kept here */ } storageFull(e); }   // a text without a line in the list would never be found again. It is still pending: planKept tries it again
 }
-function autosave(s, now) {
+function autosave(s, now, aside) {   // aside: only the copy in My designs
   const text = fullText(s);
   let ok = true;
-  try { store(() => localStorage.setItem(STORE_KEY, text)); } catch (e) { ok = false; storageFull(e); }
-  planOk = ok;
+  if (!aside) {
+    try { store(() => localStorage.setItem(STORE_KEY, text)); older('0'); } catch (e) { ok = false; storageFull(e); if (!(older() > '1')) older('1'); }
+    planOk = ok;
+  }
   projPending = { pid: state.pid, text, ok, entry: { name: projName(), kind: isScott() ? 'scott' : state.site.pro ? 'pro' : 'custom', t: Date.now(), n: state.items.length, by: state.meta.name || '' } };
   if (now) flushProj(); else { clearTimeout(projTimer); projTimer = setTimeout(flushProj, 700); }
 }
@@ -330,6 +346,13 @@ function planKept() {
     return !projPending;
   } catch (e) { return false; }
 }
+/* The plan is written once more although nothing was drawn: there is a new mark beside it (saveDesign), or the next start would open a deleted design (showMine). Not over what another tab has drawn in the same
+ * design since: this one may only have looked at it. Then the next start opens the version of the other tab. And when another tab has put a design of its own there for the next start, that one stays there */
+function writeAgain() {
+  let theirs = null, plan = null;
+  try { plan = localStorage.getItem(STORE_KEY); if (!projPending) theirs = localStorage.getItem(PROJ_KEY(state.pid)); if (theirs === projText || markIn(theirs) === markIn(projText)) theirs = null; } catch (e) { theirs = null; }
+  if (theirs === null) autosave(snapshot(), true, planOk && plan !== null && pidIn(plan) !== state.pid); else if (plan === null) localStorage.setItem(STORE_KEY, theirs);
+}
 /* Another design takes the place of the plan on the screen, which stays in My designs, moved there if need be. When the same design is open in another tab as well and something was drawn in both, that place
  * holds the version of the other tab by now: this one gets a place of its own. Returns whether it is there. */
 function leavePlan() {
@@ -349,7 +372,14 @@ function markOf(text) {
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b, 33) ^ c; }
   return `${text.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
-const markIn = (text) => markOf(JSON.stringify(cleanState(JSON.parse(text))));
+const plain = (st) => JSON.stringify({ ...st, saves: undefined }), markIn = (text) => markOf(plain(cleanState(JSON.parse(text))));
+/* the mark of a file that has none, because it was saved before there were any: its bytes give it. The program finds the same (`savesIn` in windows/main.cpp) */
+function fileMark(text) {
+  let a = 2166136261, b = 5381;
+  for (const c of new TextEncoder().encode(text)) { a = Math.imul(a ^ c, 16777619); b = Math.imul(b, 33) ^ c; }
+  return [a, b].map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+}
+const pidIn = (text) => { try { return (JSON.parse(text) || {}).pid; } catch (e) { return undefined; } };   // which design it is
 const filed = new Set();   // the same for as long as the page is open, also where the list has no room for it
 function inFile(text, how) {
   try { const { pid } = JSON.parse(text), idx = readIndex(), mark = markIn(text); filed.add(mark); if (idx[pid]) { idx[pid][how] = mark; localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } } catch (e) { /* then one more version is kept, which does no harm */ }
@@ -382,6 +412,8 @@ function cleanState(raw) {
   /* older Scott files kept a fixed list of seven checkboxes; turn it into the editable list */
   st.wants = Array.isArray(raw.wants) ? cleanWants(raw.wants) : WANTS.map((t, i) => ({ t, d: Array.isArray(raw.checklist) && !!raw.checklist[i] }));
   if (typeof raw.pid === 'string' && /^[a-z\d][\w-]{0,39}$/i.test(raw.pid)) st.pid = raw.pid;
+  const marks = typeof raw.saves === 'string' && raw.saves.match(/\b[a-z\d]{6,16}\b/g);
+  if (marks) st.saves = marks.slice(-300).join(' ');
   if (raw.site && typeof raw.site === 'object') {
     const r = raw.site;
     let w, h;
@@ -1507,7 +1539,7 @@ function renderProps() {
   if (T[it.type].garden) {
     if (it.type === 'marker') h += fld('Station number', numIn('num', it.num || 1, 1, 99, 1, 'Station number'));
     if (it.type === 'gpumpkin') h += `<label class="check" style="margin-bottom:6px"><input type="checkbox" data-f="gcover" ${it.cover ? 'checked' : ''}${dis}> Shade tent over the fruit</label>`;
-    h += `<p class="muted" style="margin-bottom:8px">${esc(GARDEN_T[it.type].tip)}${it.type === 'gpumpkin' ? ` This patch is ${Math.round(it.w * it.h).toLocaleString()} sq ft.` : ''}</p>`;
+    h += `<p class="muted" style="margin-bottom:8px">${esc(GARDEN_T[it.type].tip)}${it.type === 'gpumpkin' ? ` This patch is ${Math.round(it.w * it.h).toLocaleString('en-US')} sq ft.` : ''}</p>`;
   }
   if (it.type === 'trellis') {
     const tc = trellisCounts(it), T0 = TRELLIS[trellisStyle(it)];
@@ -2001,8 +2033,8 @@ svg.addEventListener('pointerdown', (e) => {
 function removeVertex(it, i) {
   const min = T[it.type].kind === 'shape' ? 3 : 2;
   if (it.pts.length <= min) { toast(`Needs at least ${min} points`); return; }
-  it.pts.splice(i, 1); sharpShift(it, i, -1);
-  if (it.doors) doorsAfterCut(it, i);
+  const was = it.pts.slice(); it.pts.splice(i, 1); sharpShift(it, i, -1);
+  if (it.doors) doorsAfterCut(it, i, was);
   renderItems([it.id]); renderProps(); commit('Delete point');
 }
 svg.addEventListener('pointermove', (e) => {
@@ -2183,7 +2215,7 @@ svg.addEventListener('contextmenu', (e) => {
     if (it && !sel.includes(it.id)) select(it.id);
     const s = single();
     CTX_EXTRA.smooth = { id: 'smooth', l: 'Smooth curved edge', ck: () => !!(s && s.smooth), act: () => { const x = single(); if (x) { setSmooth(x, !x.smooth); renderItems([x.id]); renderProps(); commit(x.smooth ? 'Smooth edge' : 'Straight edge'); } } };
-    CTX_EXTRA.hide = { id: 'hide', l: 'Hide', act: () => { selItems().forEach((i) => { i.hidden = true; }); setSel([]); renderPlan(); commit('Hide'); toast('Hidden. Show it again from the Objects tab.'); } };
+    CTX_EXTRA.hide = { id: 'hide', l: 'Hide', act: () => { selItems().forEach((i) => { i.hidden = true; }); setSel([]); renderPlan(); commit('Hide'); toast('Hidden. Show it again from the Layers tab.'); } };
     items = [MI.cut, MI.copy, MI.paste, MI.dup, MI.del, '-', MI.front, MI.fwd, MI.bwd, MI.back, '-', MI.rot90, MI.lock, CTX_EXTRA.hide];
     if (s && T[s.type].kind === 'shape') items.push('-', CTX_EXTRA.smooth);
   } else {
@@ -2487,8 +2519,8 @@ function takeoff() {
     if (it.type === 'gate') addM('gate-' + (it.leaves || 1) + it.style + it.w, `${n(it.w)} ft ${(it.leaves || 1) === 2 ? 'double' : 'single'} gate, ${(FENCE_STYLES[it.style] || 'wood').replace(' fence', '').toLowerCase()}`, 'gate', 1, 'ea', 0, { style: it.style, leaves: it.leaves || 1 });
     if (it.type === 'wall') addM('wall-' + it.style + it.height, `${WALL_STYLES[it.style] || 'Garden wall'}, ${ftIn(it.height || 1.5)} tall`, 'wall', polyLen(wallLine(it)), 'lin ft', 0, { style: it.style });
     if (it.type === 'pondShape') { addM('pond', 'Natural pond (liner, water area)', 'pondShape', a, 'sq ft'); addM('pondrock', 'Boulder edging for pond', 'pondShape', polyLen(shapePoly(it.pts, it.smooth), true), 'lin ft'); }
-    if (it.type === 'stream') addM('stream', `Stream bed, ${it.width || 3} ft wide`, 'stream', polyLen(it.smooth ? wallLine(it) : it.pts), 'lin ft', a);
-    if (it.type === 'lights') addM('lights-' + it.style, `${LIGHT_STYLES[it.style] || 'String lights'} (${lightBulbs(it)} bulbs)`, 'lights', polyLen(wallLine(it)), 'lin ft', 0, { style: it.style });
+    if (it.type === 'stream') { const w = `, ${it.width || 3} ft wide`; addM('stream', 'Stream bed' + w, 'stream', polyLen(it.smooth ? wallLine(it) : it.pts), 'lin ft', a); if (!mats.stream.name.endsWith(w)) mats.stream.name = 'Stream bed'; }   // of several widths: then none of them stands there
+    if (it.type === 'lights') { const k = 'lights-' + it.style; addM(k, '', 'lights', polyLen(wallLine(it)), 'lin ft', 0, { style: it.style }); mats[k].bulbs = (mats[k].bulbs || 0) + lightBulbs(it); mats[k].name = `${LIGHT_STYLES[it.style] || 'String lights'} (${mats[k].bulbs} bulbs)`; }   // of all the strings together
     if (it.type === 'veg') addM('veg', 'Raised vegetable beds', 'veg', a, 'sq ft');
     if (it.type === 'wood') addM('wood', 'Firewood stockpile', 'wood', 1, 'ea');
     if (it.type === 'birdbath') addM('bird', 'Bird bath / feeder', 'birdbath', 1, 'ea');
@@ -2503,8 +2535,8 @@ function takeoff() {
   const plantRows = Object.values(plants).sort((a, b) => order.indexOf(catOf(a.sp)) - order.indexOf(catOf(b.sp)) || a.sp.cn.localeCompare(b.sp.cn));
   return { plants: plantRows, mats: Object.values(mats) };
 }
-const fmtQty = (r) => (r.sp.t === 'turf' ? `${Math.round(r.area).toLocaleString()} sq ft` : `${r.approx ? '≈' : ''}${r.qty}`);
-const fmtMat = (m) => `${Math.round(m.qty).toLocaleString()} ${m.unit}${m.unit === 'sq ft' && m.extra ? ` (${m.extra.toFixed(1)} cu yd)` : ''}${m.unit === 'lin ft' && m.extra ? ` (${Math.round(m.extra)} sq ft)` : ''}`;
+const fmtQty = (r) => (r.sp.t === 'turf' ? `${Math.round(r.area).toLocaleString('en-US')} sq ft` : `${r.approx ? '≈' : ''}${r.qty}`);
+const fmtMat = (m) => `${Math.round(m.qty).toLocaleString('en-US')} ${m.unit}${m.unit === 'sq ft' && m.extra ? ` (${m.extra.toFixed(1)} cu yd)` : ''}${m.unit === 'lin ft' && m.extra ? ` (${Math.round(m.extra)} sq ft)` : ''}`;
 function renderSched() {
   const { plants, mats } = takeoff();
   if (!plants.length && !mats.length) { $('sched').innerHTML = '<p class="muted">Nothing placed yet. The plant schedule and material takeoff build themselves as you design.</p>'; return; }
@@ -2512,10 +2544,10 @@ function renderSched() {
   let lastCat = '';
   for (const r of plants) {
     if (catOf(r.sp) !== lastCat) { lastCat = catOf(r.sp); h += `<tr class="grp"><td colspan="3">${LIB_CATS.find((c) => c[0] === lastCat)[1]}</td></tr>`; }
-    h += `<tr><td><span class="code">${esc(PLANT_CODE[r.sp.id])}</span></td><td>${esc(r.sp.cn)}<i>${esc(r.sp.bn)}${r.sp.t === 'turf' ? '' : ` · ${r.sp.w}′×${r.sp.h}′`}</i></td><td class="n">${fmtQty(r)}${r.sp.yl ? `<i style="display:block;font-style:normal;color:var(--muted);font-size:11px">about ${Math.round(r.qty * r.sp.yl).toLocaleString()} lb</i>` : ''}</td></tr>`;
+    h += `<tr><td><span class="code">${esc(PLANT_CODE[r.sp.id])}</span></td><td>${esc(r.sp.cn)}<i>${esc(r.sp.bn)}${r.sp.t === 'turf' ? '' : ` · ${r.sp.w}′×${r.sp.h}′`}</i></td><td class="n">${fmtQty(r)}${r.sp.yl ? `<i style="display:block;font-style:normal;color:var(--muted);font-size:11px">about ${Math.round(r.qty * r.sp.yl).toLocaleString('en-US')} lb</i>` : ''}</td></tr>`;
   }
   const crops = plants.filter((r) => r.sp.yl), pol = plants.filter((r) => r.sp.pol && r.sp.bl);
-  if (crops.length) h += `<tr class="grp"><td colspan="3">Harvest estimate</td></tr><tr><td></td><td>All crops in a good year<i>Home-garden averages; real yields vary a lot</i></td><td class="n">≈ ${Math.round(crops.reduce((s2, r) => s2 + r.qty * r.sp.yl, 0)).toLocaleString()} lb</td></tr>`;
+  if (crops.length) h += `<tr class="grp"><td colspan="3">Harvest estimate</td></tr><tr><td></td><td>All crops in a good year<i>Home-garden averages; real yields vary a lot</i></td><td class="n">≈ ${Math.round(crops.reduce((s2, r) => s2 + r.qty * r.sp.yl, 0)).toLocaleString('en-US')} lb</td></tr>`;
   if (pol.length) {
     const has = (k) => pol.filter((r) => r.sp.bl.split('/').includes(k));
     h += '<tr class="grp"><td colspan="3">Bloom calendar for pollinators</td></tr>' + Object.entries(SEASONS).map(([k, name]) => { const list = has(k); return `<tr><td>${list.length ? '●' : '○'}</td><td>${name[0].toUpperCase() + name.slice(1)}<i>${list.length ? esc(list.map((r) => r.sp.cn).join(', ')) : 'Nothing blooming yet'}</i></td><td class="n">${list.length || '—'}</td></tr>`; }).join('');
@@ -2543,7 +2575,7 @@ function renderObjects() {
     <button type="button" class="ob${it.locked ? ' on1' : ''}" data-olock="${esc(it.id)}" aria-label="${it.locked ? 'Unlock' : 'Lock'}">${it.locked ? LOCK : UNLOCK}</button>
     <button type="button" class="ob" data-ohide="${esc(it.id)}" aria-label="${it.hidden ? 'Show' : 'Hide'}">${it.hidden ? EYE_OFF : EYE}</button></div>`;
   const dia = sortedItems('diagram').reverse(), des = sortedItems('design').reverse();
-  const rows = (l) => l.slice(0, 1000).map(rowHtml).join('') + (l.length > 1000 ? `<p class="muted" style="padding:6px 12px">and ${(l.length - 1000).toLocaleString()} more under these</p>` : '');   // with a picture in every row, thousands of them are more than a browser can take
+  const rows = (l) => l.slice(0, 1000).map(rowHtml).join('') + (l.length > 1000 ? `<p class="muted" style="padding:6px 12px">and ${(l.length - 1000).toLocaleString('en-US')} more under these</p>` : '');   // with a picture in every row, thousands of them are more than a browser can take
   const head = (t) => `<div class="objhead">${t}<span>top of the list = drawn on top</span></div>`;
   $('objList').innerHTML = dia.length + des.length
     ? (dia.length ? head('Functional diagram') + rows(dia) : '') + (des.length ? head('Design') + rows(des) : '') + '<p class="muted" style="padding:6px 12px 10px">Drag a row up or down to put it over or under other things.</p>'
@@ -2787,7 +2819,7 @@ function showKeys() {
 function showBrief() {
   if (!isScott()) {
     const st = state.site;
-    openDialog(`<h3>${esc(projName())}</h3><table><tr><td><b>Client</b></td><td>${esc(st.client || '—')}</td></tr><tr><td><b>Lot</b></td><td>${st.lotPts ? `${lotPoly().length}-sided` : `${n(st.w)} × ${n(st.h)} ft`} (${Math.round(polyArea(lotPoly())).toLocaleString()} sq ft)</td></tr>
+    openDialog(`<h3>${esc(projName())}</h3><table><tr><td><b>Client</b></td><td>${esc(st.client || '—')}</td></tr><tr><td><b>Lot</b></td><td>${st.lotPts ? `${lotPoly().length}-sided` : `${n(st.w)} × ${n(st.h)} ft`} (${Math.round(polyArea(lotPoly())).toLocaleString('en-US')} sq ft)</td></tr>
       <tr><td><b>Street side</b></td><td>${STREETS[st.street]}</td></tr><tr><td><b>North points</b></td><td>${northWords(toNorthDeg(st.north))}</td></tr></table>
       <div class="btnrow"><button type="button" class="btn" id="bBriefEdit">Change settings…</button><button type="button" class="btn" data-close autofocus>Close</button></div>`);
     $('bBriefEdit').addEventListener('click', showSiteSettings);
@@ -2840,7 +2872,7 @@ async function saveBlob(filename, blob) {
     return framed ? 'framed' : 'saved';
   } catch (e) { return 'fallback'; }
 }
-const designJSON = () => JSON.stringify(state, null, 1);
+const designJSON = () => JSON.stringify({ version: 0, pid: 0, saves: saves || undefined, ...state }, null, 1);
 /* the names of the designs that are in no file as they are now, and not in `safe` either. The Windows program asks for them before it closes on a computer that throws everything away at sign-out, or that
  * has no room left on its disk (safe: what it could still write there). A version that keepOther put aside (`of`) is in a file, and in the Scott plan of a new start there is nothing yet */
 if (inWindow) inWindow.loose = (safe) => {
@@ -2853,9 +2885,12 @@ if (inWindow) inWindow.loose = (safe) => {
   }).map(([, r]) => `“${r.name}”`);
   return names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
 };
-/* is the plan on the screen in here as it is now, or nothing in it yet? In a full storage there can be no room for it as the plan of the next start, but it is in My designs, or it would only be written in
- * other words */
-if (inWindow) inWindow.kept = () => (isScott() && !state.items.length) || [STORE_KEY, readIndex()[state.pid] ? PROJ_KEY(state.pid) : ''].some((k) => { const text = localStorage.getItem(k); return text && markIn(text) === markIn(designJSON()); });
+/* is the plan on the screen in here or in a file as it is now, or nothing in it yet? In a full storage there can be no room for it as the plan of the next start, but it is in My designs, or it would only be
+ * written in other words, or somebody only looked at a file. My designs does not count when the next start would open an older version of this design: that one would take its place there */
+if (inWindow) inWindow.kept = () => {
+  const now = markIn(designJSON()), is = (text) => { try { return markIn(text) === now; } catch (e) { return false; } }, next = localStorage.getItem(STORE_KEY);
+  return (isScott() && !state.items.length) || filed.has(now) || is(next) || (pidIn(next) !== state.pid && !!readIndex()[state.pid] && is(localStorage.getItem(PROJ_KEY(state.pid))));
+};
 function jsonFallback(note) {
   openDialog(`<h3>Copy your design file</h3><p>${note || (inWindow ? 'The file could not be saved.' : "Your browser didn't let this page save a file.")} Copy the text below into a new file named <b>${esc(slug())}.json</b>. To reopen it, use Open and paste it back in.</p>
     <textarea id="jsonOut" readonly aria-label="Design file text">${esc(designJSON())}</textarea>
@@ -2869,6 +2904,8 @@ async function copyText(ta) {
 }
 async function saveDesign() {
   flush();
+  const mark = markIn(designJSON()).split('.').slice(1).join('');
+  if (saves.split(' ').pop() !== mark) { saves = [...saves.split(' '), mark].slice(-300).join(' ').trim(); writeAgain(); }   // the same plan as the last time: the same file. It is noted before the file goes out: until the answer comes, the page can crash or have another plan on the screen. One that is in no file does no harm
   const text = designJSON(), r = await saveBlob(slug() + '.json', new Blob([text], { type: 'application/json' }));
   if (r === 'saved') { inFile(text, 'saved'); toast('Design file saved'); } else if (r === 'declined') toast('Save canceled'); else jsonFallback(r === 'framed' ? FRAMED_NOTE : undefined);
 }
@@ -2884,47 +2921,52 @@ function keepOther(st) {
   try {
     const raw = JSON.parse(text), idx = readIndex(), entry = idx[st.pid] || {}, was = cleanState(raw);
     if (!st.meta.date) was.meta.date = '';   // a start puts in the date where there is none
-    const mark = markOf(JSON.stringify(was)), old = Object.keys(idx).filter((k) => idx[k].of === st.pid).sort((a, b) => idx[a].t - idx[b].t);
+    const mark = markOf(plain(was)), old = Object.keys(idx).filter((k) => idx[k].of === st.pid).sort((a, b) => idx[a].t - idx[b].t);
     if (entry.file === mark) return false;
     if (!was.items.length) { was.items = st.items; was.wants.forEach((w, i) => { w.d = !!(st.wants[i] && st.wants[i].d); }); }   // an emptied plan is worth keeping only for its lot, wishes, plants or prices
-    if (JSON.stringify(was) === JSON.stringify(st)) return false;
+    if (plain(was) === plain(st)) return false;
     if (entry.saved === mark) { const id = old.length < 5 ? uid() : old[0]; putAway(raw, id, entry.t, st.pid); inFile(JSON.stringify(raw), 'saved'); } else putAway(raw, uid(), entry.t);
     return true;
   } catch (e) { st.pid = st.pid.length < 36 ? st.pid + '_' : uid(); keepOther(st); return true; }   // no room for a copy: the version that is only here keeps its place, and the file gets one, the same every time
 }
-/* fromFile: not for a pasted text, or a version that is in no file at all would be taken for one that is */
-function loadState(st, msg, fromFile) {
+/* file: where it comes from. Nothing for a pasted text, or a version that is in no file at all would be taken for one that is */
+function loadState(st, msg, file) {
   const own = st.pid === state.pid, kept = leavePlan(), there = keepOther(st) && (kept || !own);
   switchTo(st, there ? `${msg}. The version you had here is under File → My designs.` : msg);
-  if (fromFile) inFile(designJSON(), 'file');
+  if (file) { inFile(designJSON(), 'file'); if (inWindow) inWindow.opened(file, state.pid); }
 }
 function openFromText(text) {
   let raw;
   try { raw = JSON.parse(text); } catch (e) { throw new Error("This doesn't look like a design file. Design files end in .json and come from Save."); }
-  return cleanState(raw);
+  const st = cleanState(raw); if (!st.saves) st.saves = fileMark(text);
+  return st;
 }
 /* A file or a pasted text: opened, or the window says what is wrong with it. Many miles of walls and fences, drawn stone by stone, can use up the browser's memory. Nobody else's file should do that
  * without a word, but a big vineyard really has forty miles of trellis: so it asks. */
-function openDesign(text, name) {
+function openDesign(text, file) {
+  const name = file && file.name;
   let st, all;
   try { all = JSON.parse(text).kept; } catch (e) { /* openFromText says what is wrong with it */ }
   try { if (all && typeof all === 'object') { openAll(all); return; } st = openFromText(text); } catch (e) { showOpen(e.message); return; }
-  const go = () => { try { closeDialog(); if (baOpen()) baClose(); loadState(st, name ? `Opened ${name}` : 'Design opened', !!name); } catch (e) { showOpen(`This ${BROWSER} could not draw that design, so your plan is on the screen again.`); } };
+  const go = () => { try { closeDialog(); if (baOpen()) baClose(); loadState(st, name ? `Opened ${name}` : 'Design opened', file); } catch (e) { showOpen(`This ${BROWSER} could not draw that design, so your plan is on the screen again.`); } };
   const miles = Math.round(st.items.reduce((s, i) => s + (T[i.type].kind === 'line' && !['pipe', 'wire', 'dim', 'callout', 'arrow'].includes(i.type) ? polyLen(i.pts) : 0), 0) / 5280);   // those are one plain stroke each
-  if (miles < 38 && st.items.length <= 5000) { go(); return; }
-  showOpen(`This design has ${miles < 38 ? `${st.items.length.toLocaleString()} things in it` : `about ${miles.toLocaleString()} miles of walls, fences or other lines`}. Drawing them can take minutes, or stop the ${BROWSER}.`, () => { closeDialog(); toast('Drawing the design. This can take a while.'); setTimeout(go, 100); });
+  if (miles < 38 && st.items.length <= 5000) {
+    if (inWindow && inWindow.outside(file) && !inWindow.kept() && !leavePlan()) showOpen(`“${name}” is not open yet.`, go); else go();   // dropped on the window, or opened with a double-click in Windows, and not chosen in the Open window under its warning
+    return;
+  }
+  showOpen(`This design has ${miles < 38 ? `${st.items.length.toLocaleString('en-US')} things in it` : `about ${miles.toLocaleString('en-US')} miles of walls, fences or other lines`}. Drawing them can take minutes, or stop the ${BROWSER}.`, () => { closeDialog(); toast('Drawing the design. This can take a while.'); setTimeout(go, 100); });
 }
 /* The file with all designs of the Windows program (designs.json), when its own window does not come: they go into My designs, and none takes the place of another version that is here. The plan on the screen
  * stays */
 function openAll(kept) {
-  const list = JSON.parse(kept[INDEX_KEY] || '{}') || {}, bare = (st) => JSON.stringify({ ...st, pid: 0, meta: [st.meta.name, st.meta.section] }), stored = (id) => localStorage.getItem(PROJ_KEY(id));
+  const list = JSON.parse(kept[INDEX_KEY] || '{}') || {}, bare = (st) => plain({ ...st, pid: 0, meta: [st.meta.name, st.meta.section] }), stored = (id) => localStorage.getItem(PROJ_KEY(id));
   let n = 0, left = 0;
   planKept(); if (baOpen()) baClose();
   const here = new Set([bare(cleanState(blankState()))]);   // what is here, and the plan of a first start, in which nothing was done
   for (const id in readIndex()) try { here.add(bare(cleanState(JSON.parse(stored(id))))); } catch (e) { /* it cannot be read */ }
   let last = ''; try { last = PROJ_KEY(cleanState(JSON.parse(kept[STORE_KEY])).pid); } catch (e) { /* there is no plan in it */ }
   for (const k of [...Object.keys(kept).filter((x) => x.startsWith(PROJ_KEY('')) && x !== last), STORE_KEY]) if (kept[k]) try {   // the plan that was on the screen only once: its copy in My designs can be older, in a full storage above all
-    const st = cleanState(JSON.parse(kept[k])), { pid } = st, taken = stored(pid) !== null, text = bare(st), under = (id) => JSON.stringify({ ...st, pid: id }), long = under('').length;
+    const st = cleanState(JSON.parse(kept[k])), { pid } = st, taken = stored(pid) !== null, text = bare(st), under = (id) => plain({ ...st, pid: id }), long = under('').length;
     if (here.has(text) || Object.entries(readIndex()).some(([id, r]) => r.file && parseInt(r.file) === long + id.length && r.file === markOf(under(id)))) continue;   // the second one: it came from this file on another day, and was drawn on here since
     putAway(st, taken ? uid() : pid, +(list[pid] || {}).t); here.add(text); n++;
     inFile(JSON.stringify(st), 'file');
@@ -2953,7 +2995,7 @@ $('fileIn').addEventListener('change', async (e) => {
   if (!f) return;
   if (dlg.open && dlgHolds() && !$('bPick')) { toast('Close this window first, then open the file again. What you entered here would be lost.', true); return; }   // it came from outside, while a form was open
   if (f.size > 4e7) { showOpen('That file is too big to be a design file.'); return; }
-  try { openDesign(await f.text(), f.name); } catch (err) { showOpen(err.message); }
+  try { openDesign(await f.text(), f); } catch (err) { showOpen(err.message); }
 });
 $('bClear').addEventListener('click', () => {
   openDialog(`<h3>Start over?</h3><p>This removes everything you placed and clears the client checklist. Your name, section and date stay. You can undo it.</p>
@@ -3204,7 +3246,7 @@ function exportDialog(err) {
       <button type="button" class="btn" data-fmt="json">Design file<small>.json to reopen later</small></button></div>
     <div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
   dlg.classList.add('framed');
-  const refresh = () => { $('exPreview').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sheetSVG()); };
+  const refresh = () => { const e = $('exPreview'); if (e) e.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sheetSVG()); };   // it comes a moment later: another window may be there by then
   refresh();
   let t0;
   $('dlgBody').querySelectorAll('[data-title]').forEach((inp) => inp.addEventListener('input', () => {
@@ -3254,14 +3296,15 @@ for (const ev of ['change', 'click']) $('cost').addEventListener(ev, costEvent);
 /* ------------------------------------------------------------------ projects: new design, my designs, own-yard settings */
 function switchTo(st, msg) {
   leavePlan();
-  const was = [state, [hist, hIdx]], show = (s, past) => {
-    state = s; sel = []; draft = null; measure = null; checkRun = false; baseKey = '';
+  const was = [state, [hist, hIdx], saves], show = (s, past, marks) => {
+    state = s; saves = marks; sel = []; draft = null; measure = null; checkRun = false; baseKey = '';
     registerCustom(state.customPlants); renderLib();
     $('issues').innerHTML = ''; $('checkBadge').textContent = '';
     [hist, hIdx] = past || [[{ s: snapshot(), label: 'Open' }], 0];
     drawing(); syncMeta(); setTool('select'); renderAll(); allDrawn(); fit(); autosave(snapshot(), true);
   };
-  try { show(st); } catch (e) { show(...was); throw e; }   // more than this browser can draw: the plan that was there comes back
+  const marks = st.saves || ''; delete st.saves;
+  try { show(st, null, marks); } catch (e) { show(...was); throw e; }   // more than this browser can draw: the plan that was there comes back
   if (msg) toast(msg);
 }
 /* the lot of an open design that was made from a shape: its size and street side are changed with that shape */
@@ -3373,7 +3416,7 @@ function showMine() {
   }));
   $('dlgBody').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Really delete?'; return; }
-    try { localStorage.removeItem(PROJ_KEY(b.dataset.del)); const i2 = readIndex(); delete i2[b.dataset.del]; localStorage.setItem(INDEX_KEY, JSON.stringify(i2)); if (!planOk) { if ((JSON.parse(localStorage.getItem(STORE_KEY)) || {}).pid === b.dataset.del) localStorage.removeItem(STORE_KEY); autosave(snapshot(), true); } } catch (e) { /* ignore */ }   // there was no room for the plan on the screen, and a start would open the one from before it: not when that is the deleted one
+    try { localStorage.removeItem(PROJ_KEY(b.dataset.del)); const i2 = readIndex(); delete i2[b.dataset.del]; localStorage.setItem(INDEX_KEY, JSON.stringify(i2)); const next = pidIn(localStorage.getItem(STORE_KEY)) === b.dataset.del; if (next) localStorage.removeItem(STORE_KEY); if (older() === '2') older('0'); if (next || !planOk) writeAgain(); } catch (e) { /* ignore */ }   // a start must not open the deleted one: there was no room for the plan on the screen, or another window has put it there
     showMine();
   }));
 }
@@ -3624,7 +3667,7 @@ function renderOptCtx() {
   } else if (one && !one.locked && one.type === 'fence' && tool === 'select') {
     h = fenceChips(one.style || 'privacy', one.height || 6, 'data-setfence');
   } else if (tool === 'lotedit') {
-    h = `<div class="seg shapeseg"><button type="button" data-lotdone><span>Done</span></button><button type="button" data-lotrect><span>Back to a rectangle</span></button></div><span class="optnote">${lotPoly().length} corners · ${Math.round(polyArea(lotPoly())).toLocaleString()} sq ft</span>`;
+    h = `<div class="seg shapeseg"><button type="button" data-lotdone><span>Done</span></button><button type="button" data-lotrect><span>Back to a rectangle</span></button></div><span class="optnote">${lotPoly().length} corners · ${Math.round(polyArea(lotPoly())).toLocaleString('en-US')} sq ft</span>`;
   } else if (SURF_TYPES[tool]) {
     h = surfaceChips((toolPreset[tool] && toolPreset[tool].finish) || T[tool].d.finish, { type: tool, attr: 'data-preffinish' }) +
       (drawSmooth[tool] !== undefined ? `<span class="optlabel">Edges</span><div class="seg shapeseg">${segBtn('curved', 'Curved', drawSmooth[tool], 'data-drawsmooth')}${segBtn('straight', 'Straight', !drawSmooth[tool], 'data-drawsmooth')}</div>` : '');
@@ -3906,12 +3949,12 @@ function markLibButtons() { document.querySelectorAll('[data-openlib]').forEach(
   $('styleSeg').querySelectorAll('[data-style]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.style === view.style));
   let restored = false, unreadable = false, stopped = '';
   try {
-    const s = localStorage.getItem(STORE_KEY), last = drawTries();
+    let s = localStorage.getItem(STORE_KEY); const last = drawTries(); if (older() === '3') s = localStorage.getItem(PROJ_KEY(pidIn(s))) || s;
     if (s) {
       try {
         const was = JSON.parse(s);
         if (last.k > 1 && last.pid === was.pid && (last.k > 2 || Date.now() - last.t > 20000) && setAside(was)) { state = blankState(); stopped = projNameOf(was); }
-        else { state = cleanState(was); restored = state.items.length > 0 || !!state.site; }
+        else { state = cleanState(was); saves = state.saves || ''; delete state.saves; restored = state.items.length > 0 || !!state.site; }
       }
       catch (e) { state = blankState(); unreadable = true; try { localStorage.removeItem(STORE_KEY); localStorage.setItem('scottDesign.recovery', s); } catch (e2) { /* no room: nothing more to do */ } }
     }
@@ -3925,9 +3968,11 @@ function markLibButtons() { document.querySelectorAll('[data-openlib]').forEach(
   hist = [{ s: snapshot(), label: 'Open' }]; hIdx = 0;
   drawing(); renderAll(); allDrawn();
   requestAnimationFrame(fit);
-  if (restored) toast(`Your last design was restored: ${projName()}`);
+  if (older() === '1') toast('This is not what you had on the screen last: there was no room to keep it here. If you saved it as a design file, press Open and go on with that file.');
+  else if (older() === '2') toast('This is not what you had on the screen last. That design is under File → My designs.');
+  else if (restored) toast(`Your last design was restored: ${projName()}`);
   if (stopped) toast(`The last starts ended before “${stopped}” was on the screen, so this one begins with a new plan. That design is still under File → My designs.`);
   if (unreadable) toast(`The design saved in this ${BROWSER} could not be read, so a new plan was opened. Use Open if you saved a design file.`);
-  autosave(snapshot(), true);
+  autosave(snapshot(), true); starting = false;
   if (!tourSeen()) startTour();   // the first start in this browser
 })();

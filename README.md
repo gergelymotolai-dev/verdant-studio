@@ -19,7 +19,7 @@ It is tested in Chrome, and Edge is built on the same engine. Firefox and Safari
 
 ### The program for Windows
 
-1. Download [**VerdantStudio.exe**](https://github.com/gergelymotolai-dev/verdant-studio/raw/main/dist/VerdantStudio.exe) (version 1.0.1, 2 MB, for 64-bit Windows 10 and 11).
+1. Download [**VerdantStudio.exe**](https://github.com/gergelymotolai-dev/verdant-studio/raw/main/dist/VerdantStudio.exe) (version 1.0.2, 2 MB, for 64-bit Windows 10 and 11).
 2. Double-click it. It opens in a window of its own; there is nothing to install.
 
 The file is new and has no paid signature, so you may see a warning first:
@@ -30,7 +30,7 @@ The file is new and has no paid signature, so you may see a warning first:
 
 Good to know:
 
-- The program keeps your designs by itself, on this computer and apart from the ones in your web browser. To bring a design over, **Save** it as a file in the one and **Open** that file in the other. On a shared computer, save your design as a file before you sign out, on a USB drive or a network folder: some of these computers also throw away what is in Documents or Downloads. On your own one, press **Save** now and then for a design that matters, and keep the file somewhere else too, for example on a USB drive.
+- The program keeps your designs by itself, on this computer and apart from the ones in your web browser. To bring a design over, **Save** it as a file in the one and **Open** that file in the other. It is the same with two computers and a USB drive: press **Open** first when you come back. If you forget it, **Save** asks before it replaces a version with something in it that your plan does not have. On a shared computer, save your design as a file before you sign out, on a USB drive or a network folder: some of these computers also throw away what is in Documents or Downloads. On your own one, press **Save** now and then for a design that matters, and keep the file somewhere else too, for example on a USB drive.
 - You can also drop design files on the window, several at once if you like: the last one is on the screen then, and the others are under **File → My designs**.
 - If you get it on a USB drive, copy it to the computer first. Start it with a normal double-click, not as administrator.
 - To get a newer version, close the program, delete the old file and download the new one. Your designs stay: they are not in that file. **Help → About this tool** shows which version you have.
@@ -99,7 +99,7 @@ The Windows program is made from the finished page, so build it after every chan
 python3 scripts/build_exe.py
 ```
 
-The tests drive the finished program in a real browser. They need Node.js with Playwright and its Chromium:
+The tests drive the finished program in a real browser. They need Python 3 and Node.js with Playwright and its Chromium:
 
 ```bash
 npm install --no-save playwright

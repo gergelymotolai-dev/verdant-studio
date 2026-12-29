@@ -29,7 +29,7 @@ async function read(p) {
   const fix = JSON.parse(fs.readFileSync(FIX, 'utf8')), b = await chromium.launch(), errs = [], reqs = [];
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, offline: true }), p = await ctx.newPage(); p.setDefaultTimeout(15000);
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); }); p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
-  await p.goto(URL, { timeout: 30000 }); await p.waitForTimeout(300);
+  await p.goto(URL, { timeout: 120000 }); await p.waitForTimeout(300);
   await p.setInputFiles('#fileIn', { name: 'scott.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fix.design)) }); await p.waitForTimeout(700);
   const n = await p.evaluate(() => JSON.parse(localStorage.getItem('scottDesign.v1')).items.length);
   ok(n === fix.design.items.length, `the design opens with all its ${n} items`);
