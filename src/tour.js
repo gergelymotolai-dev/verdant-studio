@@ -85,7 +85,7 @@ const TOUR = [
   },
   {
     t: 'Save and export',
-    p: () => `<p>${planKept() ? 'Your design saves itself in this browser after every change. Find it again under <b>File → My designs</b>.' : 'This browser could not keep your design, so press <b>Save</b> before you close this page.'}</p><p><b>Save</b> gives you a file to keep or to open on another computer. <b>Export</b> makes the finished sheet as a PDF or a picture.</p>`,
+    p: () => `<p>${planKept() ? `Your design saves itself in this ${BROWSER} after every change. Find it again under <b>File → My designs</b>.` : `This ${BROWSER} could not keep your design, so press <b>Save</b> before you close ${inWindow ? 'it' : 'this page'}.`}</p><p><b>Save</b> gives you a file to keep or to open on another computer. <b>Export</b> makes the finished sheet as a PDF or a picture.</p>`,
     ring: () => [$('bSave'), $('bExport')], side: 'dock',
   },
   {

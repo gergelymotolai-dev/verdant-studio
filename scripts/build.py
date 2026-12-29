@@ -9,7 +9,7 @@ Injects that plus data/core.json (base plan geometry) into src/template.html at 
 
     python3 scripts/build.py
 """
-import base64, json, pathlib
+import base64, json, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -45,7 +45,7 @@ out = (tpl.replace("__LICENSES__", licenses).replace("__FONTS__", fonts).replace
           .replace("__CORE__", json.dumps(core)).replace("__APP__", app))
 import re
 assert not re.search(r'<link[^>]+href="https?:|<script[^>]+src="https?:', out), "external resource left in the page"
-dist = ROOT / "dist"
+dist = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist"   # e2e_test.js looks whether the page in dist/ belongs to these sources
 dist.mkdir(exist_ok=True)
 (dist / "verdant-studio.html").write_bytes(out.encode("utf-8"))   # as bytes, so Windows keeps the line ends as they are
 print(f"wrote {dist / 'verdant-studio.html'} ({len(out.encode('utf-8')):,} bytes)")

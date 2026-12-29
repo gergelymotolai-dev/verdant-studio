@@ -1,0 +1,2 @@
+# The finished files stay byte for byte as they were built, also in a copy on Windows: the page lies inside the .exe, and a test compares the two
+dist/* -text

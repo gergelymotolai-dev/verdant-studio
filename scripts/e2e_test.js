@@ -5,6 +5,7 @@ const { chromium } = require('./launch');
 const path = require('path');
 const fs = require('fs');
 const FILE = 'file://' + path.resolve(__dirname, '../dist/verdant-studio.html');
+const EXE = path.resolve(__dirname, '../dist/VerdantStudio.exe');
 const OUT = process.argv[2] || path.resolve(__dirname, '../test-output');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -113,11 +114,12 @@ async function run(w, h, tag) {
     await page.mouse.move(a, b); await page.mouse.down(); await page.mouse.move(a2, b2, { steps: 8 }); await page.mouse.up();
     const selN = await page.evaluate(() => document.getElementById('sbSel').textContent);
     ok(/items selected/.test(selN), 'marquee selects several: ' + selN);
-    const n0 = await count();
+    const n0 = await count(), old = new Set((await items()).map((i) => i.id));
     await press('Control+c'); await press('Control+v');
     ok((await count()) > n0, 'copy and paste');
-    await page.click('[data-align="left"]');
-    ok(true, 'align left ran');
+    const apart = async () => { const e = (await items()).filter((i) => !old.has(i.id)).map((i) => (i.pts ? Math.min(...i.pts.map((q) => q[0])) : i.x - (i.r || i.w / 2))); return e.length > 1 ? Math.max(...e) - Math.min(...e) : NaN; }, was = await apart();   // a fence counts from its middle, so half a foot is nothing
+    await page.click('[data-align="left"]'); await page.waitForTimeout(400); const now = await apart();
+    ok(was > 1 && now < 0.5, `align left: what was pasted began ${was.toFixed(1)} ft apart and begins on one line now`);
     await press('Control+z'); await press('Control+z');
     await click(46, 80);
     await press('Control+l');
@@ -195,6 +197,8 @@ async function run(w, h, tag) {
   const head = fs.readFileSync(`${OUT}/${tag}-sheet.pdf`).subarray(0, 5).toString();
   ok(head === '%PDF-' && fs.statSync(`${OUT}/${tag}-sheet.pdf`).size > 50000, 'PDF exported offline');
   ok(netReqs === 0, `no network requests (${netReqs})`);
+  require('child_process').execFileSync('python3', [path.join(__dirname, 'build.py'), OUT]); ok(fs.readFileSync(path.join(OUT, 'verdant-studio.html')).equals(fs.readFileSync(FILE.slice(7))), 'dist/verdant-studio.html is made from the sources in src/ (if not: python3 scripts/build.py)');
+  ok(fs.readFileSync(EXE).includes(fs.readFileSync(FILE.slice(7))), 'dist/VerdantStudio.exe holds the same page (if not: python3 scripts/build_exe.py)');
   ok(errors.length === 0, 'no console errors ' + errors.join(' | '));
   await browser.close();
 }

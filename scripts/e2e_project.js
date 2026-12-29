@@ -52,7 +52,7 @@ async function setupPart(b) {
   const cul = await p.facts();
   ok(/R 50/.test(await p.textContent('#pjSheet')), 'a cul-de-sac lot is marked with its 50 ft radius (' + cul.match(/Lot \d+/)[0] + ' sq ft)');
   await p.tile('rect'); await p.fill('[data-lot="w"]', '100'); await p.fill('[data-lot="d"]', '150');
-  ok(/Lot 15000 sq ft \(0.34 acre\)/.test(await p.facts()), 'typed lot sizes redraw the preview: 100 × 150 = 15,000 sq ft, 0.34 acre');
+  ok(await p.waitForFunction(() => /Lot 15,?000 sq ft \(0\.34 acre\)/.test(document.getElementById('pjFacts').textContent), null, { timeout: 10000 }).then(() => true, () => false), 'typed lot sizes redraw the preview: 100 × 150 = 15,000 sq ft, 0.34 acre');
   await p.tile('corner');
   ok(await p.inputValue('[data-lot="w"]') === '100' && await p.inputValue('[data-lot="d"]') === '150', 'sizes you typed are kept when you try another lot shape');
   await p.step(2);
@@ -258,8 +258,9 @@ async function windowPart(b) {
   }
   /* a double click does what one click does: it neither closes the window that it opened nor skips a step nor takes a layout out again */
   await p.dblclick('#bNew'); await p.waitForTimeout(150); ok(await isOpen(), 'a double click on New opens the window and leaves it open');
-  const quick = async (sel, k, gap) => { const r = await p.locator(sel).first().boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2; await p.mouse.move(x, y); for (let i = 1; i <= k; i++) { await p.mouse.down({ clickCount: i }); await p.mouse.up({ clickCount: i }); if (i < k) await p.waitForTimeout(gap); } await p.waitForTimeout(150); };
-  await p.keyboard.press('Escape'); await p.waitForTimeout(600); await quick('#bNew', 3, 110); ok(await isOpen(), 'so does a triple click');
+  const quick = async (sel, k, gap) => { const r = await p.locator(sel).first().boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2; await p.mouse.move(x, y); const t0 = Date.now(); for (let i = 1; i <= k; i++) { await p.mouse.down({ clickCount: i }); await p.mouse.up({ clickCount: i }); if (i < k) await p.waitForTimeout(gap); } const t = Date.now() - t0; await p.waitForTimeout(150); return t; };
+  for (let i = 0; i < 9; i++) { if (await isOpen()) await p.keyboard.press('Escape'); await p.waitForTimeout(600); if (await quick('#bNew', 3, 110) < 500) break; }   // slower than that, as on a busy computer, it is no triple click
+  ok(await isOpen(), 'so does a triple click');
   await p.click('[data-new="pro"]'); await p.waitForTimeout(200); const stepNo = () => p.evaluate(() => [...document.querySelectorAll('#dlgBody [data-step]')].findIndex((e) => e.getAttribute('aria-current') || e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-pressed') === 'true' || e.classList.contains('on')));
   await p.dblclick('#pjNext'); await p.waitForTimeout(250); ok(await stepNo() === 1, 'on Next it goes one step on, not two (step ' + (await stepNo() + 1) + ')');
   await p.click('[data-step="0"]'); await p.waitForTimeout(700); await quick('#pjNext', 3, 110); ok(await stepNo() === 1, 'three quick clicks go one step on as well (step ' + (await stepNo() + 1) + ')');

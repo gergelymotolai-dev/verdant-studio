@@ -44,6 +44,12 @@ const FILE = 'file://' + path.resolve(__dirname, '../dist/verdant-studio.html');
   const panned = await plan();
   ok(!panned.tr && panned.vb !== v1.vb, 'and settles as soon as the mouse is released');
   await p.keyboard.press('v'); await p.click('#zFit'); await p.waitForTimeout(300);
+  /* a pinch on a touchpad comes as the wheel with Ctrl: 35 small steps that make 2 together */
+  const wide = async () => +(await plan()).vb.split(' ')[2], w0 = await wide();
+  await p.evaluate(([x, y]) => { for (let i = 0; i < 35; i++) document.getElementById('plan').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, clientX: x, clientY: y, deltaY: -100 * Math.log(2) / 35 })); }, [box.x + box.width / 2, box.y + box.height / 2]);
+  await p.waitForTimeout(400); const w1 = await wide();
+  ok(Math.abs(w0 / w1 - 2) < 0.05, `a pinch on the touchpad: the plan follows the fingers (${(w0 / w1).toFixed(2)} times as big)`);
+  await p.click('#zFit'); await p.waitForTimeout(300);
 
   // 3. placing a second plant leaves the first plant's drawing untouched
   await p.click('[data-tool="dtree"]'); await click(20, 20); await p.keyboard.press('Escape');

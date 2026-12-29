@@ -210,8 +210,8 @@ window.addEventListener('resize', () => { if (baOpen()) baFit(true); });
 baEl.addEventListener('wheel', (e) => {
   if (!baOpen() || !e.target.closest('.bastage')) return;
   e.preventDefault();
-  const [x, y] = baPos(e), step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-  baZoom(ba.k * Math.exp(-clamp(step, -300, 300) * (e.ctrlKey ? 0.01 : 0.0015)), x, y);
+  const [x, y] = baPos(e);
+  baZoom(ba.k * wheelZoom(e), x, y);
 }, { passive: false });
 /* Press or drag anywhere to move the line. Zoomed in, that moves the plan and the round handle moves the line; two fingers zoom. */
 baEl.addEventListener('pointerdown', (e) => {
@@ -319,7 +319,7 @@ async function saveCompare(fmt, btn) {
     pdf.setProperties({ creator: 'Verdant Studio', title: projName() + ' — Before and after', author: state.meta.name || '' });
     pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 17, 11, undefined, 'FAST');
     const r = await saveBlob(file + '.pdf', pdf.output('blob'));
-    if (r === 'saved') toast('PDF saved'); else if (r === 'declined') toast('Save canceled'); else other(r, "This page can't save a PDF here.");
+    if (r === 'saved') toast('PDF saved'); else if (r === 'declined') toast('Save canceled'); else other(r, NOT_SAVED);
   } catch (e) {
     openDialog(`<h3>That didn't work</h3><p class="err">${esc(e.message || 'Something went wrong.')}</p><div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
   } finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; if (document.activeElement === document.body) btn.focus(); } }

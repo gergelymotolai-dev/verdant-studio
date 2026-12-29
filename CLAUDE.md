@@ -23,7 +23,8 @@ The lab was done on paper before. With this tool students do it on a computer: p
 | `src/pro.js` | **Done.** The professional tools (see *Professional tools* below): seasons and growth stages, dimensions and callouts, low-voltage lighting and the night view, irrigation, the sun and shade study, the cost estimate with proposal PDF / CSV, repeat / flip / group. Bundled after objects.js. |
 | `src/app.js` | **Done.** State, undo history with named steps, multi-select/marquee, copy/paste, align/distribute, lock/hide, grid and corner snapping, freeform curved/straight shapes with point editing, design check (incl. tree crowding and mature height under wires), plant schedule and material takeoff, 11×17 export (PNG/PDF/JSON), open/save. |
 | `data/core.json` | **Done.** Base plan geometry as SVG element strings (see Geometry). |
-| `scripts/build.py` | **Done.** Bundles plants.js + render.js + flora.js + house.js + objects.js + pro.js + project.js + starters.js + compare.js + tour.js + app.js into one script scope and inlines it, core.json, the fonts and jsPDF (from `src/vendor/`) into the template → `dist/verdant-studio.html`. Fails the build if any external `<link>`/`<script src>` is left. |
+| `scripts/build.py` | **Done.** Bundles plants.js + render.js + flora.js + house.js + objects.js + pro.js + project.js + starters.js + compare.js + tour.js + app.js into one script scope and inlines it, core.json, the fonts and jsPDF (from `src/vendor/`) into the template → `dist/verdant-studio.html`. Fails the build if any external `<link>`/`<script src>` is left. `build.py FOLDER` writes the page there instead of `dist/`. |
+| `scripts/build_exe.py`, `windows/` | **Done, not yet tried on a real Windows computer.** The page as a Windows program, `dist/VerdantStudio.exe` (see *The Windows program* below). `windows/test/run.js` tests the `.exe` under Wine. |
 | `src/vendor/` | Bundled jsPDF 2.5.1 (MIT) and Oswald / Source Sans 3 variable fonts (SIL OFL), with their licenses. The fonts are also embedded in the exported sheet, so PNG/PDF use the real typefaces. |
 | `scripts/launch.js` | How every suite starts Chromium: it skips the tutorial, which opens in every fresh browser. `newContext({ tour: true })` gives a real first start. Use it in any new test or check script. |
 | `scripts/e2e_tutorial.js` | Playwright check of the tutorial: first start only, every step tried and checked off, Back / Skip / Clear, keyboard, phone and tablet (`node scripts/e2e_tutorial.js`). |
@@ -31,8 +32,8 @@ The lab was done on paper before. With this tool students do it on a computer: p
 | `scripts/e2e_starters.js` | Playwright check of the starter layouts: the setup step and the dialog, fit on many lots and houses, editing and replacing, reopening, small screens, the Scott lab left alone (`node scripts/e2e_starters.js`). |
 | `scripts/e2e_compare.js` | Playwright check of the before and after view: slider, side by side, zoom, keyboard, what each side shows, the yard before, picture, PDF and proposal page, small screens (`node scripts/e2e_compare.js`). |
 | `scripts/e2e_lab.js` | Playwright check that the **Scott Residence lab stays word for word as it is**: it opens `scripts/fixtures/scott-lab.json` (one of nearly everything, 31 items) and compares every menu, the Garden tab, schedule, cost, Show tab, design check, Export dialog and Properties with the text kept in that file. After a change to the lab that is wanted: `node scripts/e2e_lab.js --write`, then read the diff of the fixture (`node scripts/e2e_lab.js`). |
-| `scripts/e2e_test.js` | Playwright check at 1440×900 and 390×844 (`node scripts/e2e_test.js`). |
-| `scripts/e2e_files.js` | Playwright check of design files that come from somebody else: markup in every text, own plants, words the program doesn't know, a file of a design that is kept here in another version, versions that are in files anyway, a full storage, starts that never finished, a big design that must keep everything, a design that is too much for the browser, names that look like formulas in the CSV, things placed with the tools that must be the same at the next start (plan, schedule, cost); also the licenses in the built file (`node scripts/e2e_files.js`). |
+| `scripts/e2e_test.js` | Playwright check at 1440×900 and 390×844; also that `dist/verdant-studio.html` was built from the present sources (`node scripts/e2e_test.js`). |
+| `scripts/e2e_files.js` | Playwright check of design files that come from somebody else: markup in every text, own plants, words the program doesn't know, a file of a design that is kept here in another version, versions that are in files anyway, a full storage (also what is on the screen then, and which designs are in no file), starts that never finished, a big design that must keep everything, a design that is too much for the browser, the file with all designs of the Windows program, a file that comes from outside while a form is half filled, names that look like formulas in the CSV, things placed with the tools that must be the same at the next start (plan, schedule, cost); also the licenses in the built file (`node scripts/e2e_files.js`). |
 | `scripts/e2e_custom.js` | Playwright check of the own-yard flow (`node scripts/e2e_custom.js`). |
 | `scripts/e2e_client.js` | Playwright check of the editable client checklist, also with clicks that leave a wish while it is typed (`node scripts/e2e_client.js`). |
 | `scripts/e2e_living.js` | Playwright check of toolbar fit, laptop screens (bars and dock), grabbing selected items, Build/Outdoor libraries, surfaces, fence styles, opacity, property-line shape and scale, clicks right after typing a number, the sheet's key with many materials (`node scripts/e2e_living.js`). |
@@ -163,11 +164,11 @@ All scripts share one scope, so pro.js has two halves: code that runs at load ti
 - **Repeat, flip, group** (Arrange menu). `repeatDialog()` (rows / grid at a spacing and angle), `flipSel('h' | 'v')`, `groupSel()`; grouped items share `grp` and `setSel()` widens any selection to whole groups (`withGroups`); `cloneItems` gives copies a new group.
 - `planLayers(o)` in app.js is the one place that stacks the plan for export (sheet and proposal), including the sun and night overlays; `viewCaption()` prints the active presentation mode on the sheet. Tests: `scripts/e2e_studio.js`.
 
-Build with `python3 scripts/build.py`. Test with Playwright (README.md says how to install it and its Chromium; look first, both may be there already). The suites are independent, so run them about four at a time (`printf '%s\n' scripts/e2e_*.js | xargs -P 4 -I{} node {}`); don't rebuild while they run. They `require('./launch')` instead of Playwright itself.
+Build with `python3 scripts/build.py`, then `python3 scripts/build_exe.py`, so that the Windows program holds the same page. Test with Playwright (README.md says how to install it and its Chromium; look first, both may be there already). The suites are independent, so run them about four at a time (`printf '%s\n' scripts/e2e_*.js | xargs -P 4 -I{} node {}`); don't rebuild while they run. They `require('./launch')` instead of Playwright itself.
 
 ## Deliverable
 
-One self-contained HTML file, `dist/verdant-studio.html`. No build tools beyond `build.py`, no frameworks, vanilla JS and inline SVG. It must work in two places:
+One self-contained HTML file, `dist/verdant-studio.html`. No build tools beyond `build.py`, no frameworks, vanilla JS and inline SVG. It must work in three places:
 
 1. **As a Claude artifact (claude.ai page).** It runs in a sandboxed frame:
    - `window.print`, `alert`, `confirm` and `prompt` are refused. Build in-page dialogs (`<dialog id="dlg">` is already in the template).
@@ -175,8 +176,94 @@ One self-contained HTML file, `dist/verdant-studio.html`. No build tools beyond 
    - Only scripts from cdnjs.cloudflare.com, cdn.jsdelivr.net/npm, unpkg.com (and a few others) load. Fonts come from Google Fonts. fetch to other hosts is blocked. Remote images don't load.
    - localStorage works per viewer but may throw. Wrap it in try/catch and use it only for autosave convenience.
 2. **As a plain file** (Blackboard, a course website, or opened from disk). With no `window.claude`, use a normal `<a download>` with a blob URL.
+3. **Inside the Windows program** (`dist/VerdantStudio.exe`). There `window.verdantWindow` takes the files, see the next section.
 
 **Fallback when neither download path works:** show the exported PNG in the dialog with "right-click → Save image as", and the design JSON in a textarea with a Copy button.
+
+## The Windows program (`windows/`, `scripts/build_exe.py`)
+
+`dist/VerdantStudio.exe` is the finished page in a window of its own, for people who would rather have a program. One file of 2 MB, 64-bit Windows 10 and 11, no installer, nothing to unpack. `windows/main.cpp` (C++, plain Win32) opens the window and shows the page with **Microsoft Edge WebView2**, the engine that comes with Windows 11 and is on nearly every Windows 10. The page is a resource inside the `.exe`, byte for byte the same as `dist/verdant-studio.html`. **Build both after every change of the page**, first `build.py`, then `build_exe.py`; the test compares them.
+
+The web page stays the equal second way, not a leftover: Macs, Chromebooks and phones need it, and so do Windows computers that refuse programs they do not know. Where the engine is missing or does not start, the `.exe` itself opens the page in the web browser.
+
+**Nobody has tried it on a real Windows computer yet.** It was made on Linux. The tests run the real `.exe` under Wine, with a stand-in for Microsoft's engine that hands everything to a real Chromium. See *What the tests cannot show*.
+
+### Why it is built this way
+
+- **No Electron, no installer, no second file.** Electron would be 100 MB and more, with an engine of its own to keep up to date. `WebView2Loader.dll` would lie beside the `.exe` and get lost, so `engine()` finds the engine as that file does (registry value `EBWebView`; if an update has just replaced that version, the newest one beside it). Microsoft's own loader was tried against the stand-in once: it finds the same file and passes the same values.
+- **The address `https://verdant-studio.localhost/` and the folder `%LOCALAPPDATA%\Verdant Studio` (`FOLDER`) must never change**, also when the program gets another name; of the address neither the name nor `https`. Nothing is fetched from it (`answer()` gives out every byte), but the engine keeps the designs under this address. With another address or folder, everybody's designs would seem to be gone. The names of the mutex and of the window class stay as well, so that an old and a new version never run at the same time.
+- **Nothing that shows a window or takes the engine down runs inside one of its events.** The handlers only post a message to the window (`WM_READY`, `WM_FAILED`, `WM_NEXT` …), and `next()` does the waiting things one at a time. From inside an event the engine can hang.
+- **Files go through a Windows Save window** (`saveFile()`), because downloads out of WebView2 end up in Downloads without a question. The page learns whether the file was written, and only then says "saved". `writeWhole()` writes a second file and lets the two change places, so a full disk, a pulled USB drive or an open PDF never costs the file that was there. When it cannot write, it says why in plain words and offers another place (`reason()`). Each design has its own last file (`chosen`, kept in `files.txt`): the one it was saved to, or the one it was opened from after that (`cameFrom()`). Save offers it again, with its name and in its folder, also after a new start. Only the engine knows where a file lies that was chosen in the page or dropped there: `shell.js` hands the file over with `postMessageWithAdditionalObjects`, which engines before 2023 do not have. A file out of a zip file or an e-mail is a copy in a hidden folder (`AppData\Local`), so only its name is kept. Two designs can have the same project name and so the same file name: before it replaces a design file, it looks which design is in there (`designIn()`), and asks when it is another one.
+- **Two copies of all designs.** The engine keeps localStorage in a database that can come back empty or old, without a word: after a power cut, on a full disk, when its files are damaged. So `shell.js` counts every change (`verdantStudio.changes`) and sends everything to the program 15 seconds after a change (later when photos make it heavy: one second more per 100 KB) and at the end; that is `designs.json`. At each start `/start` compares the two, and the one that knows of more changes wins; with the same number that is the copy, because it was written in one piece (the engine may lack something, or still have a design that was deleted). A copy in memory does the same while the program runs, for the case that only the process with the database crashes; after such a crash and at the end all of it is compared (`whole(true)`), not only the number. Never touch the engine's database files themselves.
+- **A copy that cannot be read is left alone.** Another program can have `designs.json` open just at a start. After five seconds of trying the page begins without it, says so, writes no new copy in this run and notes how far the database was (`verdantStudio.unread`). The next start brings the two together: what only the copy has comes into My designs, the plan that was on the screen as it was there (its copy in My designs is up to 700 ms behind, more in a full storage). The number is then higher than both had, or a program that ends right then would take the copy for the newer one at the next start.
+- **What would be lost is asked about at the end** (`stays()`): when the storage of the page is full, when the disk is full, and where Windows throws the user's files away at sign-out (`wipes`: guests, computer rooms with fixed profiles, and profiles from a server where a policy deletes what stays on the computer). The page says which designs are in no file yet (`verdantWindow.loose()`; of the plan on the screen it takes what is on the screen, because in a full storage My designs can be behind), so whoever has saved everything is not asked, and neither is somebody who has drawn nothing. That there was no room for the plan on the screen counts only if it is in the storage nowhere (`verdantWindow.kept()`): it can be in My designs. With `wipes`, an X while the page is coming back after a crash waits until it can say this (`again()`); a second X closes at once. When somebody signs out or shuts down with the program open, the program answers no in the same cases, and Windows shows the reason (`ShutdownBlockReasonCreate`). With `wipes`, a file in the user's own folder (Documents, the desktop, Downloads) would go too: when somebody saves there, the program asks once (`doomed()`; not with a profile from a server, there Documents are kept: `roams`). Computers that throw files away, and those that only may do it (both `forgetful`), get one line at the start.
+- **Into the web browser with all designs.** When the window does not come and somebody goes on in the browser, that one cannot see the designs of the window. So the program puts `designs.json` into Downloads as “Verdant Studio designs.json” (`inBrowser()`), says so in the question (`along()`), and Open in the page takes it (`openAll()` in `src/app.js`): the designs go into My designs, nothing there is replaced, and the same version does not come twice.
+- **`--enable-aggressive-domstorage-flushing`** brings a change to the disk after about a second and not after up to a minute. Measured in Chromium with 60 changes and a hard kill: with it the last one was there, without it only number 25. Microsoft does not support such switches and may drop this one, so nothing may depend on it; the second copy does not. **`--no-proxy-server`** is a precaution: the page needs no network, and a search for a proxy may hold up the start. Not proven for a page that the program answers itself.
+- **The end takes a moment, but nobody sees it.** The window disappears at once (not where a question may come, see above); then the page writes its last changes and the last copy, answers `left`, the engine closes, and the program ends when the engine's processes have ended. When Windows shuts down, the answer to it waits up to two seconds for the page to write everything, and up to half a minute for a file that is on its way to a USB drive or a network folder (`landing`): right after the answer Windows ends the program, wherever it is.
+- **Only one of it runs** (`second()`), because two would write over each other's designs. A second start hands its file to the window that is there. If that one is just closing, it waits for the end and then starts itself. If it does not answer for 25 seconds, there is a message and no second window. An X while a file is being written waits for the file; a start after that takes the X back.
+- **Failures start over.** A start that fails is tried again for about eight seconds, up to a minute if the engine's folder is still in use. If the page crashes, everything is built up anew and the designs are there again. Only while the disk is full does the page begin anew in the same engine, because what the engine could not write is still in its memory (`afloat`). After the fourth crash in ten minutes it asks. No limit cuts off a slow start: the first one on an old laptop can take a minute, so after 42 seconds it only asks whether to wait (not while the folder is in use: the next try would close the question at once).
+- **A damaged folder of the engine** would keep it from starting on every day. So when the eight seconds are over, the folder is put aside once (`renew()`: `EBWebView` becomes `EBWebView <number>`), the engine begins with a new one, and the designs come back from the copy. This is not done without a copy that can be read to its end (`intact()`), and not after a crash of a page that was open already: then the folder is good, and it knows more than the copy. If it does not help, the old folder comes back and the new one stays as `EBWebView new`, the sign not to try this again.
+- **Pinch zoom stays on** in the engine: switched off, a pinch on the touchpad does not even reach the plan. `shell.js` keeps it from zooming the whole page.
+- Not as administrator (a drop from Explorer does not arrive there, and it can be another person's folder): it asks people to start it normally.
+
+### What goes back and forth
+
+| Page → program (`heard()`) | Meaning |
+|---|---|
+| `save <bytes> <design> <name>` / `copy <bytes>` | a file to save, with the number of the design it was made from / the copy of all designs is coming |
+| `data <base64>` | a piece of it, 196,608 bytes; the next one only after `next` |
+| `done` | that was all of it |
+| `ready` / `left` | the page has loaded / it has written everything and may be closed |
+| `from <design>`, with the file | this design was opened from it, in the page or dropped there |
+| `left short` / `left loose <names>` | the same, but the storage had no room for the plan on the screen / these designs would be lost and are in no file |
+| `safe`, `safe short`, `safe loose <names>` | the same three as the answer to `keep` |
+| `back` | designs were lost and came back from a copy (goes into the log) |
+
+| Program → page (`shell.js`) | Meaning |
+|---|---|
+| `next` | go on with the next piece |
+| `saved` / `declined` / `failed` | how the file ended: written, canceled, or something went wrong and the page shows its own way out |
+| `kept` / `failed` / `failed full` | the copy is on the disk, or not / because there is no room |
+| `open <n> <name>` | a design file waits under `/open/<n>` (dropped on the `.exe`, or a second start with a file). Several wait in a row (`toOpen`, with a vertical bar between the paths): all are opened, the last one stays on the screen, and `open()` in `shell.js` says that the others are under My designs |
+| `hint <text>` | show this line for a moment |
+| `keep` / `leave` | write everything now / the program is about to end (`keep wipes`, `leave wipes`: the page names every design that is in no file, because the computer throws everything away then, or because nobody knows what is on the disk after a crash on a full one) |
+
+Addresses that `answer()` knows: `/start` (`start.html`, where the copy is compared; it looks like the picture that `paint()` draws before), `/` (the page), `/copy` (`designs.json`; 404 when there is none, 500 when it cannot be read: then it is left alone), `/open/<n>`, `/licenses.txt`. Everything else is 404, and no other address can be opened. The page asks `window.verdantWindow` whether it is inside the program: `save(name, blob, design)` and `about()`; in a browser it is not there. The page itself adds `loose()` and `kept()`.
+
+In `%LOCALAPPDATA%\Verdant Studio`: `EBWebView` (the engine's own files, with the designs; `EBWebView <number>` and `EBWebView new` are left from an exchange, see above), `designs.json` (the second copy), `files.txt` (where each design was saved or opened the last time), `window.txt` (place of the window), `log.txt` (starts, failures and Windows' error numbers; no names, no designs; ask for it when something goes wrong), and `verdant-studio.html` if the page had to be opened in the web browser.
+
+### Building and testing
+
+`python3 scripts/build_exe.py` needs mingw-w64 (`apt-get install g++-mingw-w64-x86-64-win32`). It fetches Microsoft's `WebView2.h` from nuget.org the first time, into `windows/work/`, and checks it against a known sum. The same source, compiler and page give the same file, byte for byte. The version number is `VERSION` in that script. `node windows/icon.js` draws the icon anew.
+
+`node windows/test/run.js` tests the `.exe` in twenty parts: start, save, open, close, trouble, slow, crash, copy, rest, names, closing, second, held, damaged, full, place, unread, twofold, guest, campus. `ONLY=save,copy` runs some of them. All of them one after the other take about twenty minutes, because the program waits by the clock in many places; several runs side by side, each with some parts and a folder of its own, take about five. `engine.cpp` is the stand-in for the engine. It is strict: whatever Microsoft's description warns of, or a call that it does not know, fails the test. `hand.cpp` presses buttons, reads windows and holds files open. `guest.cpp` takes the place of Windows' `userenv.dll` and says what kind of profile the user has; a run that was stopped leaves it in the Wine folder, and the next one takes it out again. Full, closed and write-protected drives need root and Linux 6.0, slow ones need strace; what cannot run counts as a failure.
+
+### What the tests cannot show
+
+The first person with a real Windows computer should go through this list, Windows 11 and Windows 10 if possible, and note what is different:
+
+1. Download it with Edge: which warnings come, in which order, and do the words in README.md fit?
+2. Double-click it twice quickly; close it and open it again at once. One window each time, with the design.
+3. Press Ctrl+S right after the start without clicking first. Cancel, then use the keyboard. Alt+Tab away and back, then again.
+4. Save a design, a picture and a PDF; save over a PDF that is open in Acrobat; save three times into a OneDrive folder and look at its version history; save to a USB drive and pull it out in the middle.
+5. Open a file with Open, by dropping it on the window and by dropping it on the `.exe`; each time draw something and press Save: the window has the name of that file and is in its folder. Open → Cancel, then press Delete on a selected plant.
+6. Zoom with a pinch on a real touchpad, with a touch screen, and with Ctrl and the wheel. The plan follows, the window around it does not.
+7. F11 and back; move the window between two screens with different scaling; close it on the second one and start it three times: always the same size. Unplug that screen, also in full screen, and start it again.
+8. Sign out, and shut down, with a change made a second before. The change is there afterwards. The same with the lid closed right after drawing, until the battery is empty or with the power held down.
+9. End `msedgewebview2.exe` in the Task Manager while a design is open: it comes back by itself.
+10. Turn on "Controlled folder access" and save into Documents: the message, and Downloads as the way out.
+11. Suspend the program in the Resource Monitor and double-click it again: after 25 seconds a message, and no second window. Resume it.
+12. Minimize it while it says "Starting…", and start it from a shortcut that is set to "Minimized": the page is there each time.
+13. On a campus computer, or as a guest: draw something, close it, and read the question. Go back, press Save (in Documents it asks for another place, unless they are on the network or in OneDrive), close it again. Then draw more and sign out with the program open: Windows names it and the design, and Cancel brings everything back.
+14. Remove WebView2 (or use a computer without it): the question, then the browser, then Open with the file in Downloads.
+
+### Publishing a new version
+
+- **Few versions.** Windows' SmartScreen trusts a file only after many people have used it, and every new build starts from nothing. Collect changes, raise `VERSION` and the number in README.md, build once, test, and publish that build.
+- Look the file up on VirusTotal first. Small new programs without a signature are sometimes taken for malware. If Microsoft Defender does it, send the file to Microsoft (microsoft.com/wdsi/filesubmission); this does not help against the SmartScreen warning.
+- **A signature would help most.** The file has none, because a certificate costs money or an application. With one (RSA), Smart App Control in Windows 11 lets the program start and Windows shows a name; the SmartScreen warning can still come at first. As of the end of 2026: SignPath Foundation signs open source programs for free, but wants a license like MIT and a project that people know; Certum's open source certificate costs about 50 euros a year and shows the real name; Microsoft's Artifact Signing costs about 10 dollars a month and takes private persons in the USA and Canada. The Microsoft Store would sign it as well, but there is an open report about stored data that disappears in programs packaged for it (WebView2Feedback 5867), and here that would be the designs.
+- Never tell people to switch off SmartScreen, Smart App Control or a virus scanner, or to leave S mode. The web page is the answer for those computers. If strangers post a "fix" for such warnings under the repository, with a command to paste, delete it: that is a known way to spread malware.
+- Don't promise that the program never uses the network. The page doesn't, but WebView2 is a part of Windows with services of its own.
 
 ## Geometry (units are FEET)
 
@@ -317,10 +404,11 @@ The drawing itself stays drafting-style: black ink on white, with light tints on
   - save and reopen the JSON round trip;
   - get no console errors.
 - No `alert`, `prompt`, `confirm` or `window.print` anywhere.
+- `python3 scripts/build_exe.py` has run after it, and `node windows/test/run.js` passes when something in `windows/` or in the way files are saved and opened has changed.
 
 ## Distribution (decided)
 
-Classes get the HTML through Blackboard or on USB drives. So the page must work **offline from file://**: no network requests at all (the e2e test runs with the network off and asserts zero requests, bundled fonts loaded, and a real PDF export). Inside a frame that blocks downloads (Blackboard), `saveBlob` returns `'framed'` and the app shows the copy / save-image fallback with a note.
+Classes get the HTML through Blackboard or on USB drives. The Windows program is a second way for those who want one, with the HTML beside it. So the page must work **offline from file://**: no network requests at all (the e2e test runs with the network off and asserts zero requests, bundled fonts loaded, and a real PDF export). Inside a frame that blocks downloads (Blackboard), `saveBlob` returns `'framed'` and the app shows the copy / save-image fallback with a note.
 
 ## Open questions (ask the owner, don't assume)
 
@@ -328,4 +416,4 @@ Classes get the HTML through Blackboard or on USB drives. So the page must work 
 
 ## What is not here
 
-This repository is public and holds the software only. The lab handout and the scans behind the base plan are course material and stay with the course (`scripts/gen_baseplan.py` can still print the two empty plan sheets). What the students are asked to do is in the program itself (Help → Project brief, the client's list, the site notes). Don't add course files, students' work, names or addresses here. The one name is the developer's, by their wish: Gergely Motolai, in the README, in Help → About and in the page's `author` tag.
+This repository is public and holds the software only. The lab handout and the scans behind the base plan are course material and stay with the course (`scripts/gen_baseplan.py` can still print the two empty plan sheets). What the students are asked to do is in the program itself (Help → Project brief, the client's list, the site notes). Don't add course files, students' work, names or addresses here. The one name is the developer's, by their wish: Gergely Motolai, in the README, in Help → About, in the page's `author` tag and in the properties and the licenses of the `.exe` (`windows/app.rc`, `windows/licenses.txt`).

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<!-- What the window shows until the page comes, the same as paint() in main.cpp. Meanwhile shell.js looks whether the engine still has the designs, and goes on to the page. The picture comes from icon.js -->
+<meta charset="utf-8">
+<title>Verdant Studio</title>
+<style>
+  html { background: #1C1D1B; color: #E6E7E1; font: 600 24px "Segoe UI", sans-serif; text-align: center; cursor: default; user-select: none }
+  svg, p { position: fixed; left: 0; right: 0; top: calc(50% - 75px); margin: 0 auto }
+  p { top: calc(50% + 5px) }
+  p + p { top: calc(50% + 47px); font: 15px "Segoe UI", sans-serif; color: #A9ACA2; animation: gone 1ms 12s forwards }   /* a slow start: after 12 seconds the other words of paint() */
+  p + p + p { animation-name: come; opacity: 0 }
+  @keyframes gone { to { opacity: 0 } }
+  @keyframes come { to { opacity: 1 } }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C7B4C"/><stop offset="1" stop-color="#174A2C"/></linearGradient><linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DCEEDD"/></linearGradient><clipPath id="c"><rect width="64" height="64" rx="11"/></clipPath></defs><g clip-path="url(#c)"><rect width="64" height="64" fill="url(#g)"/><rect y="59" width="64" height="5" fill="#FFCE00"/><path d="M30 59V40.533C30 36.266 31.2 33.599 32 31.733C34 33.066 34 36.266 34 38.933V59Z" fill="#EAF4E8"/><path d="M32 33C32 18.781 40.64 10.066 53.599 10.066C53.599 23.826 44.528 33 32 33Z" fill="url(#l)"/><path d="M32 43C32 31.757 24.426 24.866 13.066 24.866C13.066 35.746 21.018 43 32 43Z" fill="url(#l)"/><g fill="none" stroke="#1B5633" stroke-opacity=".38" stroke-linecap="round" stroke-width="0.768"><path d="M34.933 30.133Q41.6 22.933 48 16"/><path d="M29.333 40.266Q24 34.666 18.133 29.066"/></g></g></svg>
+<p>Verdant Studio</p>
+<p>Starting…</p>
+<p>Still starting. The first time can take a minute.</p>
+</html>

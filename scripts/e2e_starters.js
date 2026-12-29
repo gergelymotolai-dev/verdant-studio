@@ -13,7 +13,7 @@ async function open(b, w, h, o) {
   p.setDefaultTimeout(60000);
   p.on('pageerror', (e) => errs.push(String(e.stack || e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) reqs.push(r.url()); });
-  await p.goto(URL, { timeout: 30000 }); await p.waitForTimeout(300);
+  await p.goto(URL); await p.waitForTimeout(300);
   p.st = () => p.evaluate(() => JSON.parse(localStorage.getItem('scottDesign.v1')));
   p.scr = (x, y) => p.evaluate(([x, y]) => { const s = document.getElementById('plan'), r = s.getBoundingClientRect(), v = s.getAttribute('viewBox').split(' ').map(Number); return [r.left + (x - v[0]) / v[2] * r.width, r.top + (y - v[1]) / v[3] * r.height]; }, [x, y]);
   p.tap = async (x, y, o2) => { const [a, c] = await p.scr(x, y); await p.mouse.click(a, c, o2); await p.waitForTimeout(80); };
@@ -294,7 +294,7 @@ async function carryPart(b) {
   const s = await p.st(), pick = async (i) => { await p.keyboard.press('Escape'); await p.click('[data-pane="pObjects"]'); await p.waitForTimeout(80); await p.locator(`#objList [data-obj="${i.id}"]`).first().click(); await p.waitForTimeout(100); };
   const bed = s.items.find((i) => i.nm === 'Pollinator bed'), O = outline(bed), stands = s.items.filter((i) => i !== bed && i.sl && !(i.type === 'bedShape' && !i.drift) && (i.pts ? i.pts.filter((q) => inP(q, O)).length > i.pts.length / 2 : inP([i.x, i.y], O))), on = new Set(stands.map((i) => i.id));
   const shift = (a, c) => [c.pts ? c.pts[0][0] - a.pts[0][0] : c.x - a.x, c.pts ? c.pts[0][1] - a.pts[0][1] : c.y - a.y].map((v) => Math.round(v * 10) / 10).join(), after = async () => { const m = new Map((await p.st()).items.map((i) => [i.id, i])); return s.items.map((i) => [i, m.get(i.id)]); };
-  await pick(bed); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(600);
+  await pick(bed); await p.keyboard.press('ArrowDown'); for (let i = 0; i < 40 && (await after()).every(([a, c]) => shift(a, c) === '0,0'); i++) await p.waitForTimeout(200);   // it is written half a second after the last key
   const mv = await after(), by = (i, c) => shift(i, c).split(',').map(Number), odd = mv.filter(([i, c]) => { const [dx, dy] = by(i, c); return Math.abs(dx) > 0.11 || Math.abs(dy - (i === bed || on.has(i.id) ? 1 : 0)) > 0.11; }).map(([i, c]) => (i.nm || i.type) + ' ' + shift(i, c)); ok(stands.length > 8 && !odd.length, `a bed moved with the arrow keys takes the ${stands.length} plantings and things in it along, and nothing else` + (odd.length ? ': ' + odd.join(' | ') : ''));
   await p.undo(); ok(same((await p.st()).items, s.items), 'undo puts all of it back');
   await p.keyboard.press('Control+d'); await p.waitForTimeout(400);

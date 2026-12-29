@@ -1,6 +1,6 @@
 # Verdant Studio
 
-Landscape design software in one file. It runs in the web browser, needs no installation and no internet connection. Lay out a yard or a garden at true scale, plant it from a library of 134 plants, check the design, and export an 11×17 sheet with the plant schedule and the materials.
+Landscape design software in one file: a web page that runs in any browser, or a program for Windows. Neither needs an installation or an internet connection. Lay out a yard or a garden at true scale, plant it from a library of 134 plants, check the design, and export an 11×17 sheet with the plant schedule and the materials.
 
 ![The main window with a finished yard: patio, planting beds, vegetable garden and evergreens around a house, and the plant schedule beside it](docs/verdant-studio.jpg)
 
@@ -8,12 +8,34 @@ Verdant Studio was developed by Gergely Motolai for the AGPS 1024 landscape desi
 
 ## Start it
 
+There are two files, and both hold the same program. Take the one you like better. A tutorial opens on the first start; later you find it under **Help → Tutorial**. Press `?` for the keyboard shortcuts.
+
+### The web page: for every computer
+
 1. Open [`dist/verdant-studio.html`](dist/verdant-studio.html) here on GitHub and press **Download raw file** (the arrow above the file, on the right). The page may say that the file is too big to show, or show its code; both are normal. Don't use *View raw*: it opens the code as text.
 2. Double-click the file on your computer. It opens in your web browser.
 
-A tutorial opens on the first start. Later you find it under **Help → Tutorial**. Press `?` for the keyboard shortcuts.
-
 It is tested in Chrome, and Edge is built on the same engine. Firefox and Safari should work too, but have not been tested. To use another browser than your usual one, right-click the file and choose **Open with**.
+
+### The program for Windows
+
+1. Download [**VerdantStudio.exe**](https://github.com/gergelymotolai-dev/verdant-studio/raw/main/dist/VerdantStudio.exe) (version 1.0.1, 2 MB, for 64-bit Windows 10 and 11).
+2. Double-click it. It opens in a window of its own; there is nothing to install.
+
+The file is new and has no paid signature, so you may see a warning first:
+
+- **The browser holds the download back.** Edge: **…** → **Keep** → the small arrow beside *Delete* → **Keep anyway**. Chrome: the file in the list of downloads → **Download suspicious file**. Firefox: the arrow beside the file → **Allow download**.
+- **"Windows protected your PC".** Press **More info**, then **Run anyway**.
+- **There is no such button, or Windows says that the file was blocked.** Then this computer does not allow programs like this one. Take the web page instead, it does the same. Don't switch off any protection for it.
+
+Good to know:
+
+- The program keeps your designs by itself, on this computer and apart from the ones in your web browser. To bring a design over, **Save** it as a file in the one and **Open** that file in the other. On a shared computer, save your design as a file before you sign out, on a USB drive or a network folder: some of these computers also throw away what is in Documents or Downloads. On your own one, press **Save** now and then for a design that matters, and keep the file somewhere else too, for example on a USB drive.
+- You can also drop design files on the window, several at once if you like: the last one is on the screen then, and the others are under **File → My designs**.
+- If you get it on a USB drive, copy it to the computer first. Start it with a normal double-click, not as administrator.
+- To get a newer version, close the program, delete the old file and download the new one. Your designs stay: they are not in that file. **Help → About this tool** shows which version you have.
+- To remove it, close the program and delete the file. The designs are in the folder `%LOCALAPPDATA%\Verdant Studio` (type this into the address bar of File Explorer); delete that too when you don't need them any more.
+- So far it has been tested in a simulated Windows only, not on a real Windows computer. If something does not work on yours, use the web page.
 
 ## What it does
 
@@ -46,28 +68,35 @@ It is tested in Chrome, and Edge is built on the same engine. Firefox and Safari
 
 ## For a class
 
-- **USB drive or computer:** copy `verdant-studio.html` anywhere and double-click it.
-- **Blackboard:** upload the same file as a course file. Tell students to download it and open it from their computer. If they open it inside Blackboard instead, it still runs, but Blackboard may block the Save and Export downloads; the program then explains this and offers another way.
-- Work is saved automatically, in the browser on that computer only. On a shared or lab computer, students should use **Save** to keep a design file (`.json`), for example on their USB drive, and **Open** to continue later. The program opens with the last design made in that browser, so begin with **New** there, or you change the design of the person before you. Then type your own name, section and date at the top: a new design keeps the last ones.
+- **USB drive or computer:** copy `verdant-studio.html` anywhere and double-click it. If you hand out `VerdantStudio.exe`, put the web page beside it: some computers don't start programs that Windows does not know.
+- **Blackboard:** upload `verdant-studio.html` as a course file. Tell students to download it and open it from their computer. If they open it inside Blackboard instead, it still runs, but Blackboard may block the Save and Export downloads; the program then explains this and offers another way.
+- Work is saved automatically, on that computer only. On a shared or lab computer, students should use **Save** to keep a design file (`.json`), for example on their USB drive, and **Open** to continue later. The program opens with the last design made there, so begin with **New** there, or you change the design of the person before you. Then type your own name, section and date at the top: a new design keeps the last ones.
 - The Scott Residence lab is one of the three choices under **New**. Starter layouts and the before and after view are not offered there, because that plan is the students' own work. The lab's handout is course material and not part of this repository.
 
 ## Working on the program
 
 | Folder | What is in it |
 |---|---|
-| `dist/` | The finished program, one HTML file of about 1.6 MB |
+| `dist/` | The finished program: the web page (1.6 MB) and the Windows program (2 MB) |
 | `src/` | The source: plain JavaScript and inline SVG, no framework |
 | `data/` | The base plan of the lab |
-| `scripts/` | The build script and the tests |
+| `windows/` | The source of the Windows program: a window around the finished page, in C++, and its tests |
+| `scripts/` | The build scripts and the tests |
 | `docs/` | The pictures on this page |
 | `video/` | The scripts that make a six-minute tutorial film with the real program (see [`video/README.md`](video/README.md)); the film itself is not in this repository |
 
 `CLAUDE.md` holds the technical notes: how the drawing works, what each part does, and the decisions behind it.
 
-The build needs only Python 3:
+The web page needs only Python 3 to build:
 
 ```bash
 python3 scripts/build.py
+```
+
+The Windows program is made from the finished page, so build it after every change of the page. This works on Linux with the mingw-w64 compiler (on Debian and Ubuntu: `apt-get install g++-mingw-w64-x86-64-win32`), and fetches one file of Microsoft's the first time:
+
+```bash
+python3 scripts/build_exe.py
 ```
 
 The tests drive the finished program in a real browser. They need Node.js with Playwright and its Chromium:
@@ -86,6 +115,10 @@ printf '%s\n' scripts/e2e_*.js | xargs -P 4 -I{} node {}
 
 Each test also runs by itself, for example `node scripts/e2e_test.js`. On Windows, type `python` instead of `python3`, and use Git Bash for the last command.
 
+`node windows/test/run.js` tests the Windows program itself, on Linux: it runs the `.exe` under Wine. The first lines of that file say what it needs.
+
 ## Parts by others
 
 The program contains [jsPDF](https://github.com/parallax/jsPDF) 2.5.1 (MIT license) and the fonts [Oswald](https://github.com/googlefonts/OswaldFont) and [Source Sans 3](https://github.com/adobe-fonts/source-sans) (SIL Open Font License 1.1). Their license texts are in `src/vendor/`, and inside the finished file as well.
+
+The Windows program shows the page with Microsoft Edge WebView2, a part of Windows that is not included. It was built with the description of that part from Microsoft's SDK and with GCC and MinGW-w64, and has small pieces of these inside. Their licenses are in `windows/licenses.txt` and in the program under **Help → About this tool**.

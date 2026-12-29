@@ -1,0 +1,39 @@
+#include <winver.h>
+#pragma code_page(65001)
+
+/* the numbers are those in main.cpp. PAGE and VERSION_* come from scripts/build_exe.py */
+1 ICON "verdant-studio.ico"
+1 24 "app.manifest"
+2 10 PAGE
+3 10 "shell.js"
+4 10 "licenses.txt"
+5 10 "start.html"
+
+1 VERSIONINFO
+FILEVERSION VERSION_NUMBERS
+PRODUCTVERSION VERSION_NUMBERS
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Gergely Motolai"
+      VALUE "FileDescription", "Verdant Studio"
+      VALUE "FileVersion", VERSION_TEXT
+      VALUE "InternalName", "VerdantStudio"
+      VALUE "LegalCopyright", "Developed by Gergely Motolai"
+      VALUE "OriginalFilename", "VerdantStudio.exe"
+      VALUE "ProductName", "Verdant Studio"
+      VALUE "ProductVersion", VERSION_TEXT
+      VALUE "Comments", "Landscape design software. https://github.com/gergelymotolai-dev/verdant-studio"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

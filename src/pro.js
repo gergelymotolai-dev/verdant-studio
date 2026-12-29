@@ -530,7 +530,7 @@ async function exportCsv() {
   const csv = lines.map((l) => l.map(q).join(',')).join('\r\n');
   let r;
   try { r = await saveBlob(slug() + '-estimate.csv', new Blob(['﻿' + csv], { type: 'text/csv' })); } catch (err) { r = 'failed'; }
-  if (r === 'saved') toast('Spreadsheet saved'); else if (r === 'declined') toast('Save canceled'); else textFallback('Copy the estimate', csv, 'This page can\'t save the file here. Copy the text and paste it into a spreadsheet.');
+  if (r === 'saved') toast('Spreadsheet saved'); else if (r === 'declined') toast('Save canceled'); else textFallback('Copy the estimate', csv, NOT_SAVED + ' Copy the text and paste it into a spreadsheet.');
 }
 /* the proposal: letter pages with the plan, the priced list and the totals */
 function proposalPages() {
@@ -613,7 +613,7 @@ async function exportProposal(btn) {
     pdf.setProperties({ creator: 'Verdant Studio', title: projName() + ' — Landscape proposal', author: state.meta.name || '' });
     canvases.forEach((c, i) => { if (i) pdf.addPage('letter', 'portrait'); pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 8.5, 11, undefined, 'FAST'); });
     const r = await saveBlob(slug() + '-proposal.pdf', pdf.output('blob'));
-    if (r === 'saved') toast(`Proposal saved (${pages.length} page${pages.length === 1 ? '' : 's'})`); else if (r === 'declined') toast('Save canceled'); else pngFallback(canvases[0].toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : "This page can't save a PDF here.");
+    if (r === 'saved') toast(`Proposal saved (${pages.length} page${pages.length === 1 ? '' : 's'})`); else if (r === 'declined') toast('Save canceled'); else pngFallback(canvases[0].toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : NOT_SAVED);
   } catch (e) {
     openDialog(`<h3>The proposal didn't work</h3><p class="err">${esc(e.message || 'Something went wrong.')}</p><div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
   } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }

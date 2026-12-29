@@ -234,13 +234,13 @@ let storageWarned = false, warnTimer = 0, warnText = '';
 function readIndex() { try { return JSON.parse(localStorage.getItem(INDEX_KEY) || '{}') || {}; } catch (e) { return {}; } }
 /* Every change saves the current design at once. Its copy in My designs (and the list entry) follows a moment
  * later, so a burst of edits writes the big copy once; `now` forces it (switching designs, closing the page). */
-let projPending = null, projTimer = 0, projText = null;   // projText: the copy in My designs as this tab last knew it
+let projPending = null, projTimer = 0, projText = null, planOk = true;   // projText: the copy in My designs as this tab last knew it; planOk: the plan that a start opens is the one on the screen
 /* said once each time it happens, when the message that is there now has gone (“Opened …”), or after six seconds of messages. When another one takes its place before it can be read, it comes again. */
 function storageFull(e) {
   const why = e ? String(e.name) + e.message : '';
   if (storageWarned || !/quota|storage|security|setItem/i.test(why)) return;   // Firefox and Safari call a blocked storage insecure, and in some apps there is none
   storageWarned = true;
-  const text = warnText = /quota/i.test(why) ? 'Browser storage is full, so what you draw now may not be kept here. Press Save to keep a design file, or delete old designs under File → My designs.' : 'This browser keeps nothing for this page. Press Save to keep a design file.';
+  const text = warnText = /quota/i.test(why) ? `${inWindow ? 'The' : 'Browser'} storage is full, so what you draw now may not be kept here. Press Save to keep a design file, or delete old designs under File → My designs.` : inWindow ? 'This program cannot keep anything on this computer. Press Save to keep a design file.' : 'This browser keeps nothing for this page. Press Save to keep a design file.';
   let waited = 0;
   const say = () => {
     if ($('toast').classList.contains('show') && ++waited < 20) { warnTimer = setTimeout(say, 300); return; }
@@ -277,12 +277,13 @@ function flushProj() {
       localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
     }, p.pid);
     projPending = null; projText = p.text; if (p.ok) storageFine();
-  } catch (e) { storageFull(e); }   // it is still pending: planKept tries it again
+  } catch (e) { try { if (!readIndex()[p.pid]) localStorage.removeItem(PROJ_KEY(p.pid)); } catch (x) { /* nothing is kept here */ } storageFull(e); }   // a text without a line in the list would never be found again. It is still pending: planKept tries it again
 }
 function autosave(s, now) {
   const text = fullText(s);
   let ok = true;
   try { store(() => localStorage.setItem(STORE_KEY, text)); } catch (e) { ok = false; storageFull(e); }
+  planOk = ok;
   projPending = { pid: state.pid, text, ok, entry: { name: projName(), kind: isScott() ? 'scott' : state.site.pro ? 'pro' : 'custom', t: Date.now(), n: state.items.length, by: state.meta.name || '' } };
   if (now) flushProj(); else { clearTimeout(projTimer); projTimer = setTimeout(flushProj, 700); }
 }
@@ -349,8 +350,9 @@ function markOf(text) {
   return `${text.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
 const markIn = (text) => markOf(JSON.stringify(cleanState(JSON.parse(text))));
+const filed = new Set();   // the same for as long as the page is open, also where the list has no room for it
 function inFile(text, how) {
-  try { const { pid } = JSON.parse(text), idx = readIndex(); if (idx[pid]) { idx[pid][how] = markIn(text); localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } } catch (e) { /* then one more version is kept, which does no harm */ }
+  try { const { pid } = JSON.parse(text), idx = readIndex(), mark = markIn(text); filed.add(mark); if (idx[pid]) { idx[pid][how] = mark; localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } } catch (e) { /* then one more version is kept, which does no harm */ }
 }
 /* nothing typed or drawn is lost if the tab is closed or put in the background mid-edit */
 addEventListener('pagehide', () => { try { flush(); flushProj(); } catch (e) { /* closing anyway */ } });
@@ -626,6 +628,9 @@ function zoomAt(sx, sy, f, live) {
   view.cx = p[0] - (sx - L - W / 2) / view.k; view.cy = p[1] - (sy - Tp - H / 2) / view.k;
   applyView(live);
 }
+/* How much a turn of the wheel zooms. A pinch on the touchpad comes as the wheel with Ctrl, in small steps that stand for exp(y / 100): so the plan follows the fingers. A notch of the mouse with Ctrl does
+ * as much as the buttons */
+function wheelZoom(e) { const y = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY; return Math.exp(e.ctrlKey ? -clamp(y, -26, 26) * 0.01 : -clamp(y, -300, 300) * 0.0015); }
 function zoomCenter(f) { const { W, H, L, T: Tp } = size(); zoomAt(L + W / 2, Tp + H / 2, f); }
 function zoomActual() { view.k = PX; applyView(); }
 function centerOn(p) { view.cx = p[0]; view.cy = p[1]; if (view.k < fitK() * 1.6) view.k = fitK() * 1.6; applyView(); }
@@ -2096,8 +2101,7 @@ svg.addEventListener('pointerleave', (e) => { trackCursor(null); if (e.pointerTy
 svg.addEventListener('dblclick', (e) => { e.preventDefault(); if (draft) finishDraft(); });
 svg.addEventListener('wheel', (e) => {
   e.preventDefault();
-  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-  zoomAt(e.clientX, e.clientY, Math.exp(-dy * 0.0015), true);
+  zoomAt(e.clientX, e.clientY, wheelZoom(e), true);
 }, { passive: false });
 $('zIn').addEventListener('click', () => zoomCenter(1.3));
 $('zOut').addEventListener('click', () => zoomCenter(1 / 1.3));
@@ -2209,10 +2213,10 @@ document.addEventListener('keydown', (e) => {
     else select(null);
     return;
   }
-  if (mod && k === 's') { e.preventDefault(); saveDesign(); return; }
-  if (mod && e.altKey && k === 'n') { e.preventDefault(); showNew(); return; }
-  if (mod && k === 'o') { e.preventDefault(); showOpen(); return; }
-  if (mod && k === 'e') { e.preventDefault(); $('bExport').click(); return; }
+  if (mod && k === 's') { e.preventDefault(); if (!e.repeat) saveDesign(); return; }   // held down a little too long, it would save again and again
+  if (mod && e.altKey && k === 'n') { e.preventDefault(); if (!e.repeat) showNew(); return; }
+  if (mod && k === 'o') { e.preventDefault(); if (!e.repeat) showOpen(); return; }
+  if (mod && k === 'e') { e.preventDefault(); if (!e.repeat) $('bExport').click(); return; }
   if (typing && !(nothing && mod && (k === 'z' || k === 'y'))) return;
   if (e.key === ' ' && !(e.target.closest && e.target.closest('button,a,summary,label'))) {
     e.preventDefault();
@@ -2758,7 +2762,7 @@ document.addEventListener('click', (e) => {
   }
   /* the second click of a double click would undo the first: close the window that New has just opened, skip a step of the setup, untick a layout, close a menu */
   const more = e.detail === 2 || (e.detail > 2 && e.timeStamp - took < 600);   // and the third, but not every click of someone who clicks on quickly
-  if (more && (t === dlg || t.closest('#pjNext,.tile,[data-menu]'))) { e.stopPropagation(); e.preventDefault(); } else took = e.timeStamp;
+  if (more && (t === dlg || t.closest('#pjNext,#bSave,[data-cost="csv"],.tile,[data-menu]'))) { e.stopPropagation(); e.preventDefault(); } else took = e.timeStamp;
 }, true);
 let toastTimer;
 /* a message has to be inside a window that covers the app, or the window covers the message */
@@ -2799,7 +2803,8 @@ function showBrief() {
 function showAbout() {
   openDialog(`<h3>Verdant Studio</h3><p>Landscape design software for AGPS 1024 Principles of Plant Science, Arkansas Tech University. Design the Scott family's yard on the real base plan at true scale, then export an 11×17 design plan to turn in.</p>
     <p>Developed by Gergely Motolai.</p>
-    <p class="muted">${PLANTS.length} plants in the library, chosen for central Arkansas. ${planKept() ? 'Your work saves in this browser automatically; use Save to keep a file.' : 'This browser could not keep your design: use Save to keep a file.'}</p><div class="btnrow"><button type="button" class="btn" data-close autofocus>Close</button></div>`);
+    <p class="muted">${PLANTS.length} plants in the library, chosen for central Arkansas. ${planKept() ? `Your work saves in this ${BROWSER} automatically; use Save to keep a file.` : `This ${BROWSER} could not keep your design: use Save to keep a file.`}</p><div id="aboutWin"></div><div class="btnrow"><button type="button" class="btn" data-close autofocus>Close</button></div>`);
+  if (inWindow) inWindow.about().then((t) => { const el = $('aboutWin'); if (el) el.innerHTML = `<details class="muted" style="margin-bottom:10px"><summary>Version and licenses of the Windows program</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;font-size:11px">${esc(t)}</pre></details>`; }).catch(() => {});
 }
 
 /* ------------------------------------------------------------------ files */
@@ -2809,6 +2814,8 @@ function slug() {
   if (isScott()) return 'scott-design' + (who ? '-' + who : '');
   return (cut(titleInfo().project) || 'landscape-design') + (who && !state.site.pro ? '-' + who : '');
 }
+/* The Windows program (windows/) shows this same page in a window of its own. There a file goes through its Save window, and the texts don't speak of a browser */
+const inWindow = window.verdantWindow || null, BROWSER = inWindow ? 'program' : 'browser', NOT_SAVED = inWindow ? 'The file could not be saved.' : "This page can't save the file here.";
 let dlCap;
 async function downloadsCap() {
   if (dlCap !== undefined) return dlCap;
@@ -2817,6 +2824,7 @@ async function downloadsCap() {
   return dlCap;
 }
 async function saveBlob(filename, blob) {
+  if (inWindow) { try { return await inWindow.save(filename, blob, state.pid); } catch (e) { return 'fallback'; } }
   const dl = await downloadsCap();
   if (dl) {
     try { await dl.save({ filename, data: blob }); return 'saved'; } catch (e) { return e && e.code === 'declined' ? 'declined' : 'fallback'; }
@@ -2833,8 +2841,23 @@ async function saveBlob(filename, blob) {
   } catch (e) { return 'fallback'; }
 }
 const designJSON = () => JSON.stringify(state, null, 1);
+/* the names of the designs that are in no file as they are now, and not in `safe` either. The Windows program asks for them before it closes on a computer that throws everything away at sign-out, or that
+ * has no room left on its disk (safe: what it could still write there). A version that keepOther put aside (`of`) is in a file, and in the Scott plan of a new start there is nothing yet */
+if (inWindow) inWindow.loose = (safe) => {
+  const mark = (text) => { try { return markIn(text); } catch (e) { return ''; } }, idx = readIndex(), own = state.pid;
+  idx[own] = { ...idx[own], of: undefined, name: projName(), kind: isScott() ? 'scott' : 'custom', n: state.items.length, t: Date.now() };   // as it is on the screen: in a full storage My designs can have it as it was before, or not at all
+  const names = Object.entries(idx).sort((a, b) => b[1].t - a[1].t).filter(([id, r]) => {
+    if (r.of || (r.kind === 'scott' && !r.n)) return false;
+    const m = mark(id === own ? designJSON() : localStorage.getItem(PROJ_KEY(id)));
+    return m && !filed.has(m) && ![r.saved, r.file, mark(safe[PROJ_KEY(id)])].includes(m);   // what cannot be read cannot be saved either
+  }).map(([, r]) => `“${r.name}”`);
+  return names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+};
+/* is the plan on the screen in here as it is now, or nothing in it yet? In a full storage there can be no room for it as the plan of the next start, but it is in My designs, or it would only be written in
+ * other words */
+if (inWindow) inWindow.kept = () => (isScott() && !state.items.length) || [STORE_KEY, readIndex()[state.pid] ? PROJ_KEY(state.pid) : ''].some((k) => { const text = localStorage.getItem(k); return text && markIn(text) === markIn(designJSON()); });
 function jsonFallback(note) {
-  openDialog(`<h3>Copy your design file</h3><p>${note || "Your browser didn't let this page save a file."} Copy the text below into a new file named <b>${esc(slug())}.json</b>. To reopen it, use Open and paste it back in.</p>
+  openDialog(`<h3>Copy your design file</h3><p>${note || (inWindow ? 'The file could not be saved.' : "Your browser didn't let this page save a file.")} Copy the text below into a new file named <b>${esc(slug())}.json</b>. To reopen it, use Open and paste it back in.</p>
     <textarea id="jsonOut" readonly aria-label="Design file text">${esc(designJSON())}</textarea>
     <div class="btnrow"><button type="button" class="btn gold" id="bCopy">Copy</button><button type="button" class="btn" data-close>Close</button></div>`);
   $('bCopy').addEventListener('click', () => copyText($('jsonOut')));
@@ -2865,7 +2888,7 @@ function keepOther(st) {
     if (entry.file === mark) return false;
     if (!was.items.length) { was.items = st.items; was.wants.forEach((w, i) => { w.d = !!(st.wants[i] && st.wants[i].d); }); }   // an emptied plan is worth keeping only for its lot, wishes, plants or prices
     if (JSON.stringify(was) === JSON.stringify(st)) return false;
-    if (entry.saved === mark) putAway(raw, old.length < 5 ? uid() : old[0], entry.t, st.pid); else putAway(raw, uid(), entry.t);
+    if (entry.saved === mark) { const id = old.length < 5 ? uid() : old[0]; putAway(raw, id, entry.t, st.pid); inFile(JSON.stringify(raw), 'saved'); } else putAway(raw, uid(), entry.t);
     return true;
   } catch (e) { st.pid = st.pid.length < 36 ? st.pid + '_' : uid(); keepOther(st); return true; }   // no room for a copy: the version that is only here keeps its place, and the file gets one, the same every time
 }
@@ -2883,17 +2906,36 @@ function openFromText(text) {
 /* A file or a pasted text: opened, or the window says what is wrong with it. Many miles of walls and fences, drawn stone by stone, can use up the browser's memory. Nobody else's file should do that
  * without a word, but a big vineyard really has forty miles of trellis: so it asks. */
 function openDesign(text, name) {
-  let st;
-  try { st = openFromText(text); } catch (e) { showOpen(e.message); return; }
-  const go = () => { try { closeDialog(); loadState(st, name ? `Opened ${name}` : 'Design opened', !!name); } catch (e) { showOpen('This browser could not draw that design, so your plan is on the screen again.'); } };
+  let st, all;
+  try { all = JSON.parse(text).kept; } catch (e) { /* openFromText says what is wrong with it */ }
+  try { if (all && typeof all === 'object') { openAll(all); return; } st = openFromText(text); } catch (e) { showOpen(e.message); return; }
+  const go = () => { try { closeDialog(); if (baOpen()) baClose(); loadState(st, name ? `Opened ${name}` : 'Design opened', !!name); } catch (e) { showOpen(`This ${BROWSER} could not draw that design, so your plan is on the screen again.`); } };
   const miles = Math.round(st.items.reduce((s, i) => s + (T[i.type].kind === 'line' && !['pipe', 'wire', 'dim', 'callout', 'arrow'].includes(i.type) ? polyLen(i.pts) : 0), 0) / 5280);   // those are one plain stroke each
   if (miles < 38 && st.items.length <= 5000) { go(); return; }
-  showOpen(`This design has ${miles < 38 ? `${st.items.length.toLocaleString()} things in it` : `about ${miles.toLocaleString()} miles of walls, fences or other lines`}. Drawing them can take minutes, or stop the browser.`, () => { closeDialog(); toast('Drawing the design. This can take a while.'); setTimeout(go, 100); });
+  showOpen(`This design has ${miles < 38 ? `${st.items.length.toLocaleString()} things in it` : `about ${miles.toLocaleString()} miles of walls, fences or other lines`}. Drawing them can take minutes, or stop the ${BROWSER}.`, () => { closeDialog(); toast('Drawing the design. This can take a while.'); setTimeout(go, 100); });
+}
+/* The file with all designs of the Windows program (designs.json), when its own window does not come: they go into My designs, and none takes the place of another version that is here. The plan on the screen
+ * stays */
+function openAll(kept) {
+  const list = JSON.parse(kept[INDEX_KEY] || '{}') || {}, bare = (st) => JSON.stringify({ ...st, pid: 0, meta: [st.meta.name, st.meta.section] }), stored = (id) => localStorage.getItem(PROJ_KEY(id));
+  let n = 0, left = 0;
+  planKept(); if (baOpen()) baClose();
+  const here = new Set([bare(cleanState(blankState()))]);   // what is here, and the plan of a first start, in which nothing was done
+  for (const id in readIndex()) try { here.add(bare(cleanState(JSON.parse(stored(id))))); } catch (e) { /* it cannot be read */ }
+  let last = ''; try { last = PROJ_KEY(cleanState(JSON.parse(kept[STORE_KEY])).pid); } catch (e) { /* there is no plan in it */ }
+  for (const k of [...Object.keys(kept).filter((x) => x.startsWith(PROJ_KEY('')) && x !== last), STORE_KEY]) if (kept[k]) try {   // the plan that was on the screen only once: its copy in My designs can be older, in a full storage above all
+    const st = cleanState(JSON.parse(kept[k])), { pid } = st, taken = stored(pid) !== null, text = bare(st), under = (id) => JSON.stringify({ ...st, pid: id }), long = under('').length;
+    if (here.has(text) || Object.entries(readIndex()).some(([id, r]) => r.file && parseInt(r.file) === long + id.length && r.file === markOf(under(id)))) continue;   // the second one: it came from this file on another day, and was drawn on here since
+    putAway(st, taken ? uid() : pid, +(list[pid] || {}).t); here.add(text); n++;
+    inFile(JSON.stringify(st), 'file');
+  } catch (e) { left++; }
+  const many = (x) => `${x} design${x === 1 ? '' : 's'}`;
+  showMine(); toast(n ? `${many(n)} added to My designs${left ? `, ${left} could not be` : ''}` : left ? `${many(left)} could not be added` : 'These designs are all here already');
 }
 function showOpen(err, anyway) {
   const kept = planKept(), asIn = kept && (readIndex()[state.pid] || {}).file === markIn(designJSON());   // then another file of this design takes its place (keepOther)
   openDialog(`<h3>Open a design file</h3>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}${anyway ? '<div class="btnrow" style="margin-bottom:12px"><button type="button" class="btn" id="bAnyway">Open it anyway</button></div>' : ''}
-    <p>Choose a <b>.json</b> design file you saved earlier.${asIn ? ' The plan on screen is just as in the file you opened it from.' : kept ? ' The plan on screen is kept in this browser: find it again under File → My designs.' : ''}</p>${kept ? '' : '<p class="err">A design file replaces the plan on screen, which this browser could not keep. Press Save first to keep it.</p>'}
+    <p>Choose a <b>.json</b> design file you saved earlier.${asIn ? ' The plan on screen is just as in the file you opened it from.' : kept ? ` The plan on screen is kept in this ${BROWSER}: find it again under File → My designs.` : ''}</p>${kept ? '' : `<p class="err">A design file replaces the plan on screen, which this ${BROWSER} could not keep. Press Save first to keep it.</p>`}
     <div class="btnrow" style="margin-bottom:12px"><button type="button" class="btn gold" id="bPick" autofocus>Choose file…</button></div>
     <p class="muted">Or paste the design file text here:</p><textarea id="jsonIn" aria-label="Paste design file text"></textarea>
     <div class="btnrow"><button type="button" class="btn" id="bPaste">Open pasted text</button><button type="button" class="btn" data-close>Cancel</button></div>`);
@@ -2909,6 +2951,7 @@ $('bOpen').addEventListener('click', () => showOpen());
 $('fileIn').addEventListener('change', async (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
+  if (dlg.open && dlgHolds() && !$('bPick')) { toast('Close this window first, then open the file again. What you entered here would be lost.', true); return; }   // it came from outside, while a form was open
   if (f.size > 4e7) { showOpen('That file is too big to be a design file.'); return; }
   try { openDesign(await f.text(), f.name); } catch (err) { showOpen(err.message); }
 });
@@ -3097,7 +3140,7 @@ function loadJsPDF() {
   return jspdfP;
 }
 function pngFallback(dataUrl, note, what = 'sheet') {
-  openDialog(`<h3>Save your ${what}</h3><p>${esc(note || "This page isn't allowed to save files here.")} Right-click the ${what} and choose <b>Save image as</b> (on a phone or tablet, press and hold it).</p>
+  openDialog(`<h3>Save your ${what}</h3><p>${esc(note || NOT_SAVED)} Right-click the ${what} and choose <b>Save image as</b> (on a phone or tablet, press and hold it).</p>
     <img src="${dataUrl}" alt="Your ${what === 'sheet' ? 'design plan sheet' : what}"><div class="btnrow"><button type="button" class="btn" id="bJsonFb">Copy design file instead</button><button type="button" class="btn" data-close>Close</button></div>`);
   $('bJsonFb').addEventListener('click', () => jsonFallback());
 }
@@ -3119,7 +3162,7 @@ async function doExport(fmt, btn) {
     pdf.setProperties({ creator: 'Verdant Studio', title: projName() + ' — Design Plan', subject: isScott() ? 'AGPS 1024 design project' : 'Landscape design plan', author: state.meta.name || '' });
     pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 11, 17, undefined, 'FAST');
     const r = await saveBlob(slug() + '.pdf', pdf.output('blob'));
-    if (r === 'saved') toast('PDF saved'); else if (r === 'declined') toast('Save canceled'); else pngFallback(c.toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : "This page can't save a PDF here.");
+    if (r === 'saved') toast('PDF saved'); else if (r === 'declined') toast('Save canceled'); else pngFallback(c.toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : NOT_SAVED);
   } catch (e) {
     openDialog(`<h3>Export didn't work</h3><p class="err">${esc(e.message || 'Something went wrong.')}</p><p>Try again, or save the design file and ask your instructor.</p><div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
   } finally {
@@ -3249,7 +3292,7 @@ const BRIEFS = {
 };
 function showNew(err) {
   openDialog(`<h3>New design</h3>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}
-    ${planKept() ? '<p class="muted">Your current design is kept in this browser. Find it again under File → My designs.</p>' : '<p class="err">A new design replaces the plan on screen, which this browser could not keep. Press Save first to keep it.</p>'}
+    ${planKept() ? `<p class="muted">Your current design is kept in this ${BROWSER}. Find it again under File → My designs.</p>` : `<p class="err">A new design replaces the plan on screen, which this ${BROWSER} could not keep. Press Save first to keep it.</p>`}
     <div class="fmt newpick"><button type="button" class="btn" data-new="scott">Scott Residence lab<small>The AGPS 1024 project on the real base plan</small></button>
       <button type="button" class="btn" data-new="pro">Professional project<small>For a client: any lot shape, any house shape</small></button>
       <button type="button" class="btn" data-new="custom">My own yard or garden<small>A home lot, a teaching or production garden</small></button></div>
@@ -3318,7 +3361,7 @@ function showSiteSettings() {
 function showMine() {
   const kept = planKept(), idx = readIndex(), rows = Object.entries(idx).sort((a, b) => b[1].t - a[1].t);
   const when = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  openDialog(`<h3>My designs</h3><p class="muted">Designs are kept in this browser on this computer. Use Save to keep a file you can move to another computer.</p>${kept ? '' : '<p class="err">The plan on screen is not among them as it is now, because this browser could not keep it. Press Save before you open another one.</p>'}
+  openDialog(`<h3>My designs</h3><p class="muted">Designs are kept in this ${BROWSER} on this computer. Use Save to keep a file you can move to another computer.${inWindow ? ' Designs you made in a web browser are still in that browser: save them to files there and open the files here.' : ''}</p>${kept ? '' : `<p class="err">The plan on screen is not among them as it is now, because this ${BROWSER} could not keep it. Press Save before you open another one.</p>`}
     <table>${rows.map(([id, r]) => `<tr><td><b>${esc(r.name)}</b>${id === state.pid ? ' <span class="muted">(open now)</span>' : ''}<br><span class="muted">${r.kind === 'scott' ? 'Scott Residence lab' : r.kind === 'pro' ? 'Client project' : 'Own yard'} · ${r.n} item${r.n === 1 ? '' : 's'} · ${when(r.t)}</span></td>
       <td style="text-align:right;white-space:nowrap">${id === state.pid ? '' : `<button type="button" class="btn" data-open="${esc(id)}">Open</button> <button type="button" class="btn danger" data-del="${esc(id)}">Delete</button>`}</td></tr>`).join('')}</table>
     <div class="btnrow"><button type="button" class="btn gold" id="mineNew">New design…</button><button type="button" class="btn" data-close autofocus>Close</button></div>`);
@@ -3330,7 +3373,7 @@ function showMine() {
   }));
   $('dlgBody').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Really delete?'; return; }
-    try { localStorage.removeItem(PROJ_KEY(b.dataset.del)); const i2 = readIndex(); delete i2[b.dataset.del]; localStorage.setItem(INDEX_KEY, JSON.stringify(i2)); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(PROJ_KEY(b.dataset.del)); const i2 = readIndex(); delete i2[b.dataset.del]; localStorage.setItem(INDEX_KEY, JSON.stringify(i2)); if (!planOk) { if ((JSON.parse(localStorage.getItem(STORE_KEY)) || {}).pid === b.dataset.del) localStorage.removeItem(STORE_KEY); autosave(snapshot(), true); } } catch (e) { /* ignore */ }   // there was no room for the plan on the screen, and a start would open the one from before it: not when that is the deleted one
     showMine();
   }));
 }
@@ -3884,7 +3927,7 @@ function markLibButtons() { document.querySelectorAll('[data-openlib]').forEach(
   requestAnimationFrame(fit);
   if (restored) toast(`Your last design was restored: ${projName()}`);
   if (stopped) toast(`The last starts ended before “${stopped}” was on the screen, so this one begins with a new plan. That design is still under File → My designs.`);
-  if (unreadable) toast('The design saved in this browser could not be read, so a new plan was opened. Use Open if you saved a design file.');
+  if (unreadable) toast(`The design saved in this ${BROWSER} could not be read, so a new plan was opened. Use Open if you saved a design file.`);
   autosave(snapshot(), true);
   if (!tourSeen()) startTour();   // the first start in this browser
 })();
