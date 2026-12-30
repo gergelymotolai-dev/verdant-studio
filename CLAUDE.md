@@ -24,7 +24,7 @@ The lab was done on paper before. With this tool students do it on a computer: p
 | `src/app.js` | **Done.** State, undo history with named steps, multi-select/marquee, copy/paste, align/distribute, lock/hide, grid and corner snapping, freeform curved/straight shapes with point editing, design check (incl. tree crowding and mature height under wires), plant schedule and material takeoff, 11×17 export (PNG/PDF/JSON), open/save. |
 | `data/core.json` | **Done.** Base plan geometry as SVG element strings (see Geometry). |
 | `scripts/build.py` | **Done.** Bundles plants.js + render.js + flora.js + house.js + objects.js + pro.js + project.js + starters.js + compare.js + tour.js + app.js into one script scope and inlines it, core.json, the fonts and jsPDF (from `src/vendor/`) into the template → `dist/verdant-studio.html`. Fails the build if any external `<link>`/`<script src>` is left. `build.py FOLDER` writes the page there instead of `dist/`. |
-| `scripts/build_exe.py`, `windows/` | **Done, not yet tried on a real Windows computer.** The page as a Windows program, `dist/VerdantStudio.exe` (see *The Windows program* below). `windows/test/run.js` tests the `.exe` under Wine. |
+| `scripts/build_exe.py`, `windows/` | **Done. It opens on a real Windows computer; the rest has not been tried there yet.** The page as a Windows program, `dist/VerdantStudio.exe` (see *The Windows program* below). `windows/test/run.js` tests the `.exe` under Wine. |
 | `src/vendor/` | Bundled jsPDF 2.5.1 (MIT) and Oswald / Source Sans 3 variable fonts (SIL OFL), with their licenses. The fonts are also embedded in the exported sheet, so PNG/PDF use the real typefaces. |
 | `scripts/launch.js` | How every suite starts Chromium: it skips the tutorial, which opens in every fresh browser. `newContext({ tour: true })` gives a real first start. Use it in any new test or check script. |
 | `scripts/e2e_tutorial.js` | Playwright check of the tutorial: first start only, every step tried and checked off, Back / Skip / Clear, keyboard, phone and tablet (`node scripts/e2e_tutorial.js`). |
@@ -186,7 +186,7 @@ One self-contained HTML file, `dist/verdant-studio.html`. No build tools beyond 
 
 The web page stays the equal second way, not a leftover: Macs, Chromebooks and phones need it, and so do Windows computers that refuse programs they do not know. Where the engine is missing or does not start, the `.exe` itself opens the page in the web browser.
 
-**Nobody has tried it on a real Windows computer yet.** It was made on Linux. The tests run the real `.exe` under Wine, with a stand-in for Microsoft's engine that hands everything to a real Chromium. See *What the tests cannot show*.
+**On a real Windows computer only the start has been tried so far: it opens (December 2026).** It was made on Linux. The tests run the real `.exe` under Wine, with a stand-in for Microsoft's engine that hands everything to a real Chromium. See *What the tests cannot show*.
 
 ### Why it is built this way
 
@@ -241,7 +241,7 @@ In `%LOCALAPPDATA%\Verdant Studio`: `EBWebView` (the engine's own files, with th
 
 ### What the tests cannot show
 
-The first person with a real Windows computer should go through this list, Windows 11 and Windows 10 if possible, and note what is different:
+It is known that the program opens on a real Windows computer. The rest of this list is still to be gone through there, on Windows 11 and Windows 10 if possible; note what is different:
 
 1. Download it with Edge: which warnings come, in which order, and do the words in README.md fit?
 2. Double-click it twice quickly; close it and open it again at once. One window each time, with the design.
