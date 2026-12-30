@@ -35,7 +35,7 @@ Good to know:
 - If you get it on a USB drive, copy it to the computer first. Start it with a normal double-click, not as administrator.
 - To get a newer version, close the program, delete the old file and download the new one. Your designs stay: they are not in that file. **Help → About this tool** shows which version you have.
 - To remove it, close the program and delete the file. The designs are in the folder `%LOCALAPPDATA%\Verdant Studio` (type this into the address bar of File Explorer); delete that too when you don't need them any more.
-- It opens on a real Windows computer. Everything after that has been tested in a simulated Windows only. If something does not work on yours, use the web page.
+- Starting it, saving, opening a design again and the PDF have been tried on a real Windows computer, everything else in a simulated Windows only. If something does not work on yours, use the web page.
 
 ## What it does
 
