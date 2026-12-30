@@ -13,7 +13,7 @@ const PAGE = path.join(ROOT, 'dist/verdant-studio.html'), HOME = 'https://verdan
 const PREFIX = process.env.PREFIX || path.join(OUT, 'wine'), C = path.join(PREFIX, 'drive_c'), WINE = fs.existsSync('/usr/lib/wine/wine64') ? '/usr/lib/wine/wine64' : 'wine64';
 const ok = (c, m) => { if (!c) process.exitCode = 1; console.log((c ? '[windows] ok: ' : '[windows] FAIL: ') + m); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), b64 = (s) => Buffer.from(s, 'utf8').toString('base64'), un64 = (s) => Buffer.from(s || '', 'base64');
-const until = async (f, ms = 15000, step = 60) => { for (const end = Date.now() + ms; ;) { const v = await f(); if (v || Date.now() > end) return v; await sleep(step); } };
+const until = async (f, ms = 15000, step = 60) => { for (const end = Date.now() + ms; ;) { let v; try { v = await f(); } catch (e) { if (e.code !== 'ENOENT' || Date.now() > end) throw e; } if (v || Date.now() > end) return v; await sleep(step); } };   // a file that is just being exchanged for its new version is not there for a moment
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);
 const ENV = { HOME: process.env.HOME, PATH: process.env.PATH, LANG: 'C.UTF-8', WINEPREFIX: PREFIX, WINEDEBUG: '-all', WINEDLLOVERRIDES: 'mscoree,mshtml=' };   // nothing else: Wine stumbles over some variables
 let SCREEN = '';
@@ -167,6 +167,9 @@ const tree = async (p, x, y) => {   // plants a tree with a click of the mouse
   await p.page.keyboard.press('Escape'); await p.page.keyboard.press('1'); await sleep(50);
   const b = await p.page.locator('#plan').boundingBox(); await p.page.mouse.click(b.x + b.width * x, b.y + b.height * y);
 };
+/* other projects take the room in the storage of the page, all but this many characters; in another frame, so that the program does not count it */
+const crowd = (p, room = 0) => p.page.evaluate((room) => { const f = document.body.appendChild(document.createElement('iframe')), L = f.contentWindow.localStorage, k = 'ldProject.photos'; let s = ''; for (let n = 2 ** 22; n >= 1; n = Math.floor(n / 2)) { try { L.setItem(k, s + 'x'.repeat(n)); s += 'x'.repeat(n); } catch (e) { /* too much */ } } localStorage.setItem(k, s.slice(room)); f.remove(); }, room);
+const strip = (p) => p.page.evaluate(() => [...document.querySelectorAll('.doctab')].map((e) => (e.classList.contains('on') ? '*' : '') + e.dataset.doc + (e.classList.contains('loose') ? '!' : '')).join(' '));   // the tabs above the plan: * is the open one, ! one that is kept nowhere
 const logFile = () => fs.readFileSync(path.join(DATA(), 'log.txt'), 'utf8');
 const readCopy = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA(), 'designs.json'), 'utf8')); } catch (e) { return null; } };
 const inCopy = () => { const c = readCopy(); return c && c.kept['scottDesign.v1'] ? JSON.parse(c.kept['scottDesign.v1']).items.length : -1; };
@@ -428,8 +431,9 @@ const parts = {
     ok(dialog() && (await design(p)).items.length === before, 'a file that comes while a Save window is open waits'); const kept = path.join(dir, 'kept.json'); hand('name', winPath(kept));
     ok(await toast(p, /^Opened two\.json/) && await plants(p, 5) && JSON.parse(fs.readFileSync(kept, 'utf8')).items.length === before, 'and opens after it; what was saved is the design from before');
     const mine = (...ids) => until(() => p.page.evaluate((ids) => { const l = JSON.parse(localStorage.ldProjects); return ids.every((id) => id in l); }, ids), 5000); ok(await mine('pfirst'), 'and so does the one that came before it');
-    const more = ['a', 'b', 'c', 'd'].map((n, i) => { const f = path.join(dir, `student ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab(`pstudent${n}`, 6 + i))); return f; }); await p.twice(more.slice(0, 2).map(winPath)); ok(await mine('pstudenta', 'pstudentb') && await plants(p, 7) && await says(p, '2 files were opened. The last one is on the screen, the others are under File → My designs.'), 'two designs dropped on the .exe together: both are opened, the second one is on the screen, and it says where the first one is');
-    const same = [8, 9].map((n) => { const f = path.join(dir, `from the start file ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab('pstartfile', n))); return winPath(f); }); await p.twice(same); ok(await plants(p, 9) && await says(p, 'Files that began as the same design take each other’s place here: open those one at a time.'), 'two versions of one design together: only the last one stays, and it says so'); await until(async () => !await says(p, 'take each other’s place', 100), 15000);
+    const more = ['a', 'b', 'c', 'd'].map((n, i) => { const f = path.join(dir, `student ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab(`pstudent${n}`, 6 + i))); return f; }); await p.twice(more.slice(0, 2).map(winPath)); ok(await mine('pstudenta', 'pstudentb') && await plants(p, 7) && await says(p, '2 files were opened. Each has a tab of its own above the plan.'), 'two designs dropped on the .exe together: both are opened, the second one is on the screen, and it says where the first one is');
+    const same = [8, 9].map((n) => { const f = path.join(dir, `from the start file ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab('pstartfile', n))); return winPath(f); }); await p.twice(same); ok(await plants(p, 9) && await until(async () => /(^| )pstartfile \*pstartfile_$/.test(await strip(p)), 5000) && await says(p, 'Each has a tab of its own'), `two versions of one design together: each stays in a tab of its own (${await strip(p)})`);
+    const again = [1, 2].map((n) => { const f = path.join(dir, `the same twice ${n}.json`); fs.writeFileSync(f, JSON.stringify(lab('ptwice', 10))); return winPath(f); }); await p.twice(again); ok(await plants(p, 10) && await says(p, 'Where two of them are the same design, they share a tab.') && (await strip(p)).endsWith(' *ptwice'), 'the same design in two files: one tab, and it says so'); await until(async () => !await says(p, 'they share a tab', 100), 15000);
     const no = path.join(dir, 'no design.json'); fs.writeFileSync(no, 'x');
     await p.page.evaluate((all) => { const t = new DataTransfer(); for (const [n, s] of all) t.items.add(new File([s], n, { type: 'application/json' })); document.querySelector('#plan').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: t })); }, [more[2], no, more[3]].map((f) => [path.basename(f), fs.readFileSync(f, 'utf8')]));
     ok(await mine('pstudentc', 'pstudentd') && await plants(p, 9) && await says(p, 'Only 2 of 3 files could be opened.'), 'three dropped on the window, one of them no design: the other two are opened, and it says so'); await p.twice([winPath(two)]); await plants(p, 5);
@@ -659,8 +663,9 @@ const parts = {
     fs.renameSync(base, base + ' newer'); fs.renameSync(base + ' older', base);
     p = await (await new Program('copy-older', { store }).start()).up(); ok(said(p, 'back') && (await design(p)).items.length === 3, 'an older state of the database: the newer designs come back');
 
-    /* it goes in the middle of the work: another way into the same storage empties it */
-    const entries = () => p.page.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'scottDesign.drawing').sort().join()), names = await entries(); await p.page.evaluate(() => { const f = document.body.appendChild(document.createElement('iframe')), s = f.contentWindow.localStorage; s.clear(); s.setItem('ldProject.pdeleted', '{}'); f.remove(); });
+    /* it goes in the middle of the work: another way into the same storage empties it, past the shell and without news of it to the page, as when the database of a real engine is gone */
+    await until(() => p.page.evaluate(() => !localStorage.getItem('scottDesign.drawing')));
+    const entries = () => p.page.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'scottDesign.drawing').sort().join()), names = await entries(); await p.page.evaluate(() => { const f = document.body.appendChild(document.createElement('iframe')), S = f.contentWindow.Storage.prototype; S.clear.call(localStorage); S.setItem.call(localStorage, 'ldProject.pdeleted', '{}'); f.remove(); });
     ok(await p.page.evaluate(() => Object.keys(localStorage).length) === 1, 'the database is as empty as on the first day while the program runs, but for a design that was deleted since'); const n = p.log.length; await tree(p, 0.7, 0.7); await plants(p, 4);
     const kept = await entries(); ok(p.log.slice(n).includes('said back') && kept === names, `with the next change everything is there again (${kept.split(',').length} entries)`);
     p.fine(); await p.end();
@@ -732,7 +737,8 @@ const parts = {
     ok(!dialog() && p.log.slice(-60).filter((l) => /^said save/.test(l)).length === 1 && p.count('said') > saves, 'Ctrl+S held down opens one Save window and not five');
 
     const words = await p.page.evaluate(() => { const t = []; for (const m of ['bNew', 'bOpen']) { document.getElementById(m).click(); t.push(document.querySelector('dialog[open]').textContent); document.querySelector('dialog[open]').close(); } return t.join(' '); });
-    ok(/kept in this program/.test(words) && !/browser/i.test(words), 'its texts speak of the program, not of a browser');
+    const mine = await p.page.evaluate(() => { document.querySelectorAll('#menubar [data-menu]')[0].click(); [...document.querySelectorAll('.menu button')].find((q) => q.textContent.startsWith('My designs')).click(); const d = document.querySelector('dialog[open]'), t = d.textContent; d.close(); return t; });
+    ok(/tab of its own/.test(words) && /kept in this program/.test(mine) && !/browser/i.test(words) && !/this browser/i.test(mine), 'its texts speak of the program, not of a browser');
     p.errors = p.errors.filter((e) => !/ERR_FAILED|example\.org/.test(e)); p.fine();
     p.put('key 115 2'); ok(await p.gone() && JSON.parse(await p.atClose)['scottDesign.v1'], 'Alt+F4 in the page closes the program'); await p.end();
 
@@ -887,9 +893,10 @@ const parts = {
     /* somebody looks at one design file after the other, as an instructor does, and there is no room for them any more */
     const one = path.join(out, 'one.json'), two = path.join(out, 'two.json'), box = () => p.page.evaluate(() => { const b = document.querySelector('dialog[open]'); return b ? b.innerText.replace(/\s+/g, ' ') : ''; }); fs.writeFileSync(one, JSON.stringify(lab('pone', 20))); fs.writeFileSync(two, JSON.stringify(lab('ptwo', 12)));
     p = await (await new Program('looks', { store: p.store }).start()).up(); await p.twice([winPath(one)]); await shows(20); await sleep(900); await p.twice([winPath(two)]); ok(await shows(12) && !await box(), 'design files are opened with a double-click, one after the other'); await sleep(900); await p.twice([winPath(one)]); await shows(20); await tree(p, 0.5, 0.35); await shows(21); await sleep(900);
-    await p.twice([winPath(two)]); await until(box, 6000, 200); const words = await box(); ok(await shows(21) && /could not keep. Press Save first/.test(words), `something is drawn on one of them, and the next one does not take its place without a word: “${words.slice(0, 210)}”`);
-    await p.twice([winPath(one), winPath(two)]); await sleep(2500); ok(await shows(21) && /“two\.json” is not open yet/.test(await box()), 'nor do two at once, while that window is there');
-    if (await box()) await p.page.click('#bAnyway'); ok(await shows(12), 'it can be opened all the same'); await sleep(900); post(CLOSE); ok(await p.gone(6000) && !dialog(), `nothing is drawn on this one, and it is in its file: it closes without a question${dialog() ? `: “${dialog().texts}”` : ''}`); if (dialog()) hand('press', 'Close anyway'); await p.end();
+    await p.twice([winPath(two)]); ok(await shows(12) && !await box() && / pone! \*ptwo$/.test(await strip(p)), `something is drawn on one of them, for which there is no room: the next one opens in its own tab, and that one waits with a mark (${await strip(p)})`);
+    await p.twice([winPath(one), winPath(two)]); await sleep(2500); ok(await shows(12) && !await box() && / pone! \*ptwo pone_$/.test(await strip(p)), `both files once more: the one that is open comes to the screen, the old version of the other one gets a tab beside it (${await strip(p)})`);
+    post(CLOSE); d = await asks(/no room left for all your designs/); ok(d && / \*pone! /.test(await strip(p)) && await shows(21), `at the end it asks, and brings the design to the screen that would be lost (${await strip(p)})`); hand('press', 'Go back'); await until(() => mainWindow().on);
+    await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(path.join(out, 'one, drawn on.json'))); await until(() => fs.existsSync(path.join(out, 'one, drawn on.json')), 5000); await sleep(500); post(CLOSE); ok(await p.gone(6000) && !dialog() && JSON.parse(fs.readFileSync(path.join(out, 'one, drawn on.json'), 'utf8')).items.length === 21, `with that one in a file it closes without a question${dialog() ? `: “${dialog().texts}”` : ''}`); if (dialog()) hand('press', 'Close anyway'); await p.end();
 
     /* the disk. The page's own storage and the second copy are both on it, so what is drawn now is kept nowhere */
     asNew(); const disk = small(path.join(RUN, 'disk'), 'size=120m'), store = path.join(disk, 'web'), fill = path.join(disk, 'fill'); if (!disk) return; let again; const crowd = () => { filled(fill); again = setInterval(() => filled(fill), 150); }, room = () => { clearInterval(again); fs.truncateSync(fill); };
@@ -1002,8 +1009,6 @@ const parts = {
   async twofold() {
     const file = () => path.join(DATA(), 'designs.json'), said = (p, what) => p.log.includes('said ' + what), big = path.join(RUN, 'big.json'), all = lab('pbig'), N = all.items.length; fs.writeFileSync(big, JSON.stringify(all));
     const mine = (p) => p.page.evaluate(() => Object.keys(JSON.parse(localStorage.ldProjects || '{}')).map((k) => JSON.parse(localStorage['ldProject.' + k] || '{"items":[]}').items.length).sort((a, b) => a - b).join());
-    /* other projects take the room, all but this many characters; in another frame, so that the program does not count it */
-    const crowd = (p, room = 0) => p.page.evaluate((room) => { const f = document.body.appendChild(document.createElement('iframe')), L = f.contentWindow.localStorage, k = 'ldProject.photos'; let s = ''; for (let n = 2 ** 22; n >= 1; n = Math.floor(n / 2)) { try { L.setItem(k, s + 'x'.repeat(n)); s += 'x'.repeat(n); } catch (e) { /* too much */ } } localStorage.setItem(k, s.slice(room)); f.remove(); }, room);
     const other = (p) => p.page.evaluate(() => { document.querySelector('#bNew').click(); document.querySelector('#dlg [data-new="scott"]').click(); }), again = (p, id) => p.page.evaluate((id) => { document.querySelectorAll('#menubar [data-menu]')[0].click(); [...document.querySelectorAll('.menu button')].find((q) => q.textContent.startsWith('My designs')).click(); document.querySelector(`#dlg [data-open="${id}"]`).click(); }, id);
 
     /* the engine has lost its database while another program holds the copy; at the next start both are put together, and just then the window is closed. The copy was written just after a change: the plan
@@ -1023,7 +1028,7 @@ const parts = {
     p.put('failed 4'); ok(await until(() => p.page.evaluate((k) => JSON.parse(localStorage[k]).items.length === 2, id), 6000), 'a design that came back as it was before is put right when the process has crashed that keeps the designs'); await p.end();
 
     /* nearly full: a design is opened that is in My designs, but there is no room for it as the plan on the screen. Nothing would be lost */
-    p = await (await new Program('nearly-full').start([winPath(big)])).up(); await plants(p, N); await sleep(900); await other(p); await sleep(900); await crowd(p, 500); await again(p, 'pbig'); ok(await toast(p, /The storage is full/), 'a design is opened in a storage that is nearly full'); await sleep(700);
+    p = await (await new Program('nearly-full').start([winPath(big)])).up(); await plants(p, N); await sleep(900); await other(p); await sleep(900); await crowd(p, 500); await again(p, 'pbig'); ok(await until(async () => (await strip(p)).includes('*pbig')) && (await design(p)).pid !== 'pbig', 'a design is opened in a storage that is nearly full: there is no room for it as the plan of the next start'); await sleep(700);
     post(CLOSE); ok(await p.gone(6000) && !dialog(), `it is in My designs, so the program closes without a question${dialog() ? `: “${dialog().texts}”` : ''}`); if (dialog()) hand('press', 'Close anyway'); await p.end();
 
     /* a file of a design that is here in another version, and no room for both: the one from the file gets another number here (keepOther). It is the same design all the same */
@@ -1155,6 +1160,63 @@ const parts = {
     /* another program has the newer file for itself for a moment: OneDrive, for example, which is just putting it there */
     await sleep(900); await p.page.click('#bSave'); await saveWindow(); hand('name', winPath(far)); await question(/already exists/i); const held = spawn(WINE, ['C:\\hand.exe', 'lock', winPath(far), '700', 'alone'], { env: { ...ENV, DISPLAY: SCREEN }, stdio: ['ignore', 'pipe', 'ignore'] }); await new Promise((r) => held.stdout.once('data', r)); hand('press', '&Yes');
     ok(await done(p) === 'asks' && read('down.json').items.length === all, 'one that another program has for itself for a moment is looked at a little later, and not replaced unseen'); if (dialog()) { hand('press', 'Choose another name'); await saveWindow(); hand('cancel'); await until(() => mainWindow().on); } p.fine(); await p.end();
+  },
+
+  /* 22. several designs at the same time, each behind its own tab */
+  async tabs() {
+    const dir = path.join(RUN, 'tabs'), at = (n) => path.join(dir, n), read = (n) => JSON.parse(fs.readFileSync(at(n), 'utf8')), said = (p, re) => p.log.filter((l) => re.test(l)).length, file = () => path.join(DATA(), 'designs.json'); fs.mkdirSync(dir, { recursive: true });
+    const yard = (pid, name, n) => ({ version: 3, meta: { date: '01/02' }, pid, site: { kind: 'custom', pro: true, name, client: '', w: 90, h: 110, street: 'bottom', north: 0 }, wants: [], items: Array.from({ length: n }, (_, i) => ({ id: `${pid}${i}`, type: 'dshrub', x: 8 + (i % 9) * 8, y: 8 + Math.floor(i / 9) * 7, r: 2 })) });
+    const make = (n, pid, name, k) => { fs.writeFileSync(at(n), JSON.stringify(yard(pid, name, k))); return winPath(at(n)); }, has = (p, want, ms = 6000) => until(async () => await strip(p) === want, ms), title = (name) => until(() => ((mainWindow() || {}).title || '').startsWith(`${name} · `), 4000);
+    const go = async (p, pid) => { await p.page.click(`.doctab[data-doc="${pid}"] [role="tab"]`); await until(async () => (await strip(p)).includes('*' + pid), 4000); }, kept = (p, pid) => p.page.evaluate((k) => JSON.parse(localStorage['ldProject.' + k] || '{"items":[]}').items.length, pid);
+    /* Save, and Enter in its window: the file that it offers. That one is there already, so Windows asks */
+    const save = async (p, to) => { await p.page.evaluate(() => { document.querySelector('#toast').textContent = ''; }); await p.page.click('#bSave'); await saveWindow(); const offers = hand('field').trim(), there = fs.existsSync(at(to || offers)); hand('name', winPath(at(to || offers))); if (there) { await question(/already exists/i); hand('press', '&Yes'); } return offers; };
+    const a = make('garcia.json', 'pa', 'Garcia Residence', 3), b = make('miller.json', 'pb', 'Miller Garden', 5), c = make('lee.json', 'pc', 'Lee Courtyard', 7);
+
+    /* three files dropped on the .exe together */
+    let p = await (await new Program('tabs').start([a, b, c])).up(), d; const { store } = p, base = path.join(store, 'Default/Local Storage');
+    ok(await has(p, 'pa pb *pc') && await says(p, '3 files were opened. Each has a tab of its own above the plan.') && said(p, /^said opened \d+ p[abc]$/) === 3 && await title('Lee Courtyard'), `three design files dropped on the .exe open in three tabs, and the last one is on the screen (${await strip(p)}; “${mainWindow().title}”)`); await p.picture('tabs');
+    const offers = []; for (const pid of ['pc', 'pa', 'pb']) { await go(p, pid); offers.push(await save(p)); await toast(p, /^Design file saved$/); await until(() => mainWindow().on); await sleep(250); }
+    ok(offers.join() === 'lee.json,garcia.json,miller.json' && ['garcia.json', 'miller.json', 'lee.json'].map((n) => `${read(n).pid} ${read(n).items.length}`).join() === 'pa 3,pb 5,pc 7' && await title('Miller Garden'), `Save in each tab offers the file of its own design, and puts it there (${offers.join(', ')})`);
+
+    /* a slow drive, and somebody goes to another tab while it is still writing */
+    await go(p, 'pa'); await tree(p, 0.45, 0.6); await sleep(900); const brake = await slowly('fsync', 2500);
+    if (brake) { await save(p); await go(p, 'pb'); await tree(p, 0.45, 0.6); const t = await toast(p, /saved$/, 15000); brake.kill(); await sleep(300); ok(/“Garcia Residence” saved/.test(t) && read('garcia.json').pid === 'pa' && read('garcia.json').items.length === 4 && read('miller.json').items.length === 5, `another tab is clicked while a slow drive still writes: the file has the design it was made for, and the message names it (“${t}”)`); }
+    await sleep(700); ok(await kept(p, 'pa') === 4 && await kept(p, 'pb') === 6, 'and each design has its own tree');
+
+    /* drawn in one, another one clicked, and X at once */
+    await go(p, 'pc'); await tree(p, 0.45, 0.6); await p.page.click('.doctab[data-doc="pa"] [role="tab"]'); post(CLOSE); ok(await p.gone() && !dialog(), 'X right after a click on another tab closes without a question'); const last = JSON.parse(await p.atClose), copy = readCopy().kept, n = (all, k) => JSON.parse(all['ldProject.' + k]).items.length;
+    ok([last, copy].every((x) => ['pa', 'pb', 'pc'].map((k) => n(x, k)).join() === '4,6,8' && x['scottDesign.tabs'].trim() === '{"at":"pa","open":["pa","pb","pc"]}'), 'what was drawn last in the other one is stored, and in the second copy as well'); await p.end();
+    p = await (await new Program('tabs2', { store }).start()).up(); ok(await has(p, '*pa pb pc') && await title('Garcia Residence') && await toast(p, /^Your last design was restored: Garcia Residence/), `the next start has the same tabs, in the same order, with the same one on the screen (${await strip(p)})`);
+    await go(p, 'pb'); ok(await plants(p, 6), 'and a click on one of them opens its design');
+
+    /* the page crashes; then the engine has lost its database */
+    await go(p, 'pc'); await sleep(500); await p.fall(1); await p.up(2); ok(await has(p, 'pa pb *pc') && await plants(p, 8) && !dialog(), `the page crashes: the same tabs are there again (${await strip(p)})`); await p.end();
+    fs.renameSync(base, base + ' gone'); p = await (await new Program('tabs3', { store }).start()).up(); ok(await has(p, 'pa pb *pc') && await plants(p, 8) && await kept(p, 'pa') === 4, `the engine has lost its database: the tabs come back from the second copy (${await strip(p)})`);
+
+    /* a file of a design that waits behind its tab */
+    await go(p, 'pb'); await p.twice([a]); ok(await has(p, '*pa pb pc') && await plants(p, 4) && windows() === 1, `a second start with the file of a design that is open brings its tab to the screen, and makes no second one (${await strip(p)})`);
+    await p.twice([make('newer.json', 'pd', 'Evans Yard', 2)]); ok(await has(p, 'pa pb pc *pd') && await title('Evans Yard'), 'one that is not open yet gets a tab of its own');
+
+    /* the storage is full, and the design for which there was no room waits behind its tab */
+    await go(p, 'pa'); await crowd(p); for (let i = 0; i < 3; i++) for (const k of ['Escape', 'Control+a', 'Control+d']) await p.page.keyboard.press(k); await sleep(900); const many = await p.page.textContent('#sbCount'); await go(p, 'pb'); ok(await has(p, 'pa! *pb pc pd'), `there is no room for what was drawn on one of them: its tab has a mark (${await strip(p)})`); photo('tabs-full');
+    ok(await send(SHUTDOWN) === '0' && !dialog(), 'shutting down now would lose it, and Windows hears so, although another one is on the screen'); await send(OFF, 0); ok(await has(p, '*pa! pb pc pd'), `called off, that one is on the screen: it is the one to save (${await strip(p)})`); await go(p, 'pb');
+    post(CLOSE); d = await question(/no room left for all your designs/); ok(d && await has(p, '*pa! pb pc pd'), `X asks, and the design that would be lost comes to the screen (${await strip(p)})`); hand('press', 'Go back'); await until(() => mainWindow().on);
+    await go(p, 'pb'); await save(p); await toast(p, /^Design file saved$/); await sleep(300); post(CLOSE); d = await question(/no room left for all your designs/); ok(d && !p.exit, 'Save of another one does not silence that question'); hand('press', 'Go back'); await until(() => mainWindow().on); await has(p, '*pa! pb pc pd');
+    await save(p, 'garcia, drawn on.json'); await toast(p, /^Design file saved$/); await sleep(300); ok(await has(p, '*pa pb pc pd') && read('garcia, drawn on.json').items.length === 32 && /^32 /.test(many), `its own Save takes the mark away, and the file has everything (${many})`); post(CLOSE); ok(await p.gone(8000) && !dialog(), `and then it closes without a question${dialog() ? `: “${dialog().texts}”` : ''}`); if (dialog()) hand('press', 'Close anyway'); await p.end();
+
+    /* a guest, whose files Windows throws away: every design that is in no file is named, whichever tab is open */
+    const back = await guests(); try {
+      p = await (await new Program('tabs-guest').start([make('one.json', 'pe', 'Garcia Residence', 3), make('two.json', 'pf', 'Miller Garden', 4), make('three.json', 'pg', 'Lee Courtyard', 5)], guest())).up(); await has(p, 'pe pf *pg'); for (const pid of ['pe', 'pf']) { await go(p, pid); await tree(p, 0.45, 0.6); await sleep(900); } await go(p, 'pg');
+      post(CLOSE); d = await question(/In no file yet/); ok(d && /“Garcia Residence”/.test(d.texts) && /“Miller Garden”/.test(d.texts) && !/Lee/.test(d.texts), `a guest who has drawn on two of three designs hears of both: “${d && d.texts}”`); hand('press', 'Go back'); await until(() => mainWindow().on);
+      await go(p, 'pe'); await save(p, 'one, drawn on.json'); await toast(p, /^Design file saved$/); await sleep(300); post(CLOSE); d = await question(/In no file yet/); ok(d && !/“Garcia Residence”/.test(d.texts) && /“Miller Garden”/.test(d.texts), 'and when one of them is saved, only of the other'); hand('press', 'Go back'); await until(() => mainWindow().on);
+      await go(p, 'pf'); await save(p, 'two, drawn on.json'); await toast(p, /^Design file saved$/); await sleep(300); post(CLOSE); ok(await p.gone(6000) && !dialog(), 'with both in files it closes without a question'); if (dialog()) hand('press', 'Close anyway'); await p.end();
+    } finally { back(); }
+
+    /* the Scott lab turned off under File → Settings, for somebody who works with clients */
+    const settings = (p) => p.page.evaluate(() => { document.querySelectorAll('#menubar [data-menu]')[0].click(); [...document.querySelectorAll('.menu button')].find((q) => q.textContent.startsWith('Settings')).click(); });
+    p = await (await new Program('no-lab').start()).up(); const s2 = p.store, base2 = path.join(s2, 'Default/Local Storage'); await settings(p); const words = await p.page.textContent('#dlg'); await p.page.click('#setScott'); await sleep(300); ok(!await p.page.isChecked('#setScott') && /kept in this program/.test(words) && !/browser/i.test(words) && await title('Untitled project'), `the lab is turned off: an empty project takes the place of the plan with nothing in it (“${mainWindow().title}”)`); await p.picture('settings'); await p.page.keyboard.press('Escape'); await sleep(500);
+    post(CLOSE); ok(await p.gone(6000) && !dialog(), 'nothing was drawn: it closes without a question'); await p.end(); p = await (await new Program('no-lab2', { store: s2 }).start()).up(); await p.page.click('#bNew'); ok(await title('Untitled project') && await p.page.locator('#dlg [data-new]').count() === 2, 'the next start begins with an empty project, and New has the two choices without the lab'); await p.page.keyboard.press('Escape'); await p.end();
+    fs.renameSync(base2, base2 + ' gone'); p = await (await new Program('no-lab3', { store: s2 }).start()).up(); ok(await title('Untitled project'), 'also when the engine has lost its database'); await settings(p); await p.page.click('#setScott'); await sleep(300); await p.page.keyboard.press('Escape'); ok(await title('Scott Residence'), 'turned on again, the plan of the lab is back'); p.fine(); await p.end();
   },
 };
 

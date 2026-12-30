@@ -1036,6 +1036,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       if (landing == 2) { landing = 3; brief = false; loose.clear(); tell(L"saved"); keep(); }   // saveFile() goes on only after the answer, but what the page says now depends on it
       if (closing || lp & ENDSESSION_CRITICAL || (!brief && (loose.empty() || !(wipes || unkept)))) return TRUE;
       ShutdownBlockReasonCreate(w, brief ? L"Press Cancel, then Save. This program has no room left for your design." : (L"Press Cancel, then Save. In no file yet: " + loose).c_str());   // as in stays(), but here Windows asks: it shows this with “Sign out anyway” and “Cancel”
+      if (brief) tell(L"show");   // it may wait behind another tab
       ending = false; return FALSE;   // it is called off, unless WM_ENDSESSION says otherwise. That one is promised only to a program that said yes
     }
     case WM_ENDSESSION:   // after this Windows may end the program at any time, and after some five seconds it does so anyway

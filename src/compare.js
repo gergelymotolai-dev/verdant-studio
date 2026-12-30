@@ -301,24 +301,24 @@ function comparePages(big, page, pages) {
   return withMade(s + '</svg>');
 }
 async function saveCompare(fmt, btn) {
-  const old = btn.innerHTML;
+  const old = btn.innerHTML, D = fileOf();
   btn.disabled = true; btn.textContent = 'Working…';
   try {
     await new Promise((r) => setTimeout(r, 30));   // let the button say so first
     if (!baOpen()) return;   // closed again already
-    const file = slug() + '-before-after', P = fmt === 'png' ? comparePicture() : { svg: comparePages(true), W: 1632, H: 1056, scale: 3 }, c = await svgToCanvas(P.svg, P.W, P.H, P.scale);
-    const other = (r, why) => pngFallback(c.toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : why, 'picture');
+    const file = D.name + '-before-after', P = fmt === 'png' ? comparePicture() : { svg: comparePages(true), W: 1632, H: 1056, scale: 3 }, c = await svgToCanvas(P.svg, P.W, P.H, P.scale);
+    const other = (r, why) => pngFallback(c.toDataURL('image/png'), r === 'framed' ? framedNote() : why, 'picture', D);
     if (fmt === 'png') {
-      const r = await saveBlob(file + '.png', await canvasBlob(c, 'image/png'));
+      const r = await saveBlob(file + '.png', await canvasBlob(c, 'image/png'), D.pid);
       if (r === 'saved') toast('Picture saved'); else if (r === 'declined') toast('Save canceled'); else other(r);
       return;
     }
     let jsPDF;
     try { jsPDF = await loadJsPDF(); } catch (e) { other('', "The PDF maker couldn't load. You can save the sheet as a picture instead."); return; }
     const pdf = new jsPDF({ unit: 'in', format: [11, 17], orientation: 'landscape', compress: true });
-    pdf.setProperties({ creator: 'Verdant Studio', title: projName() + ' — Before and after', author: state.meta.name || '' });
+    pdf.setProperties({ creator: 'Verdant Studio', title: D.title + ' — Before and after', author: D.by });
     pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 17, 11, undefined, 'FAST');
-    const r = await saveBlob(file + '.pdf', pdf.output('blob'));
+    const r = await saveBlob(file + '.pdf', pdf.output('blob'), D.pid);
     if (r === 'saved') toast('PDF saved'); else if (r === 'declined') toast('Save canceled'); else other(r, NOT_SAVED);
   } catch (e) {
     openDialog(`<h3>That didn't work</h3><p class="err">${esc(e.message || 'Something went wrong.')}</p><div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);

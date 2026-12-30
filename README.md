@@ -2,7 +2,7 @@
 
 Landscape design software in one file: a web page that runs in any browser, or a program for Windows. Neither needs an installation or an internet connection. Lay out a yard or a garden at true scale, plant it from a library of 134 plants, check the design, and export an 11×17 sheet with the plant schedule and the materials.
 
-![The main window with a finished yard: patio, planting beds, vegetable garden and evergreens around a house, and the plant schedule beside it](docs/verdant-studio.jpg)
+![The main window with three projects open in tabs. The one on the screen is a finished yard: patio, planting beds, vegetable garden and evergreens around a house, and the plant schedule beside it](docs/verdant-studio.jpg)
 
 Verdant Studio was developed by Gergely Motolai for the AGPS 1024 landscape design lab at Arkansas Tech University, where students design the yard of the fictional Scott family. It designs any other yard as well: client projects, home landscapes, and gardens for teaching, vegetables and pollinators.
 
@@ -19,7 +19,7 @@ It is tested in Chrome, and Edge is built on the same engine. Firefox and Safari
 
 ### The program for Windows
 
-1. Download [**VerdantStudio.exe**](https://github.com/gergelymotolai-dev/verdant-studio/raw/main/dist/VerdantStudio.exe) (version 1.0.3, 2 MB, for 64-bit Windows 10 and 11).
+1. Download [**VerdantStudio.exe**](https://github.com/gergelymotolai-dev/verdant-studio/raw/main/dist/VerdantStudio.exe) (version 1.1.0, 2 MB, for 64-bit Windows 10 and 11).
 2. Double-click it. It opens in a window of its own; there is nothing to install.
 
 The file is new and has no paid signature, so you may see a warning first:
@@ -31,13 +31,19 @@ The file is new and has no paid signature, so you may see a warning first:
 Good to know:
 
 - The program keeps your designs by itself, on this computer and apart from the ones in your web browser. To bring a design over, **Save** it as a file in the one and **Open** that file in the other. It is the same with two computers and a USB drive: press **Open** first when you come back. If you forget it, **Save** asks before it replaces a version with something in it that your plan does not have. On a shared computer, save your design as a file before you sign out, on a USB drive or a network folder: some of these computers also throw away what is in Documents or Downloads. On your own one, press **Save** now and then for a design that matters, and keep the file somewhere else too, for example on a USB drive.
-- You can also drop design files on the window, several at once if you like: the last one is on the screen then, and the others are under **File → My designs**.
+- You can also drop design files on the window, several at once if you like: each one gets a tab of its own.
 - If you get it on a USB drive, copy it to the computer first. Start it with a normal double-click, not as administrator.
 - To get a newer version, close the program, delete the old file and download the new one. Your designs stay: they are not in that file. **Help → About this tool** shows which version you have.
 - To remove it, close the program and delete the file. The designs are in the folder `%LOCALAPPDATA%\Verdant Studio` (type this into the address bar of File Explorer); delete that too when you don't need them any more.
 - Starting it, saving, opening a design again and the PDF have been tried on a real Windows computer, everything else in a simulated Windows only. If something does not work on yours, use the web page.
 
 ## What it does
+
+**Several projects at the same time**
+
+- Every open design has its own tab above the plan. **New** and **Open** add a tab, and a click on a tab brings that project back as you left it: the same part of the plan, the same selection, its own undo steps.
+- Closing a tab deletes nothing: the design stays under **File → My designs**. When you start the program again, the same tabs are there.
+- With many tabs open, the number at the right end shows a list of all of them. A right-click on a tab closes it, or all the others.
 
 **Any yard**
 
@@ -66,12 +72,18 @@ Good to know:
 - Three plan styles: rendered, color line, and black and white.
 - **Export** as an 11×17 PDF at a true scale, as a picture, or as a design file to open again.
 
+## For professionals
+
+The class project, the Scott Residence lab, is turned on when you get the program. If you don't need it, turn it off: **File → Settings**, then clear the box **Scott Residence lab**. From then on the program starts with an empty project of your own, and the class is left out of New, Export and Help. Your designs stay as they are, and the same box turns the lab on again.
+
+The last two steps of the tutorial show the tabs and this setting. The setting is kept on your computer, for the web page and for the Windows program separately.
+
 ## For a class
 
 - **USB drive or computer:** copy `verdant-studio.html` anywhere and double-click it. If you hand out `VerdantStudio.exe`, put the web page beside it: some computers don't start programs that Windows does not know.
 - **Blackboard:** upload `verdant-studio.html` as a course file. Tell students to download it and open it from their computer. If they open it inside Blackboard instead, it still runs, but Blackboard may block the Save and Export downloads; the program then explains this and offers another way.
-- Work is saved automatically, on that computer only. On a shared or lab computer, students should use **Save** to keep a design file (`.json`), for example on their USB drive, and **Open** to continue later. The program opens with the last design made there, so begin with **New** there, or you change the design of the person before you. Then type your own name, section and date at the top: a new design keeps the last ones.
-- The Scott Residence lab is one of the three choices under **New**. Starter layouts and the before and after view are not offered there, because that plan is the students' own work. The lab's handout is course material and not part of this repository.
+- Work is saved automatically, on that computer only. On a shared or lab computer, students should use **Save** to keep a design file (`.json`), for example on their USB drive, and **Open** to continue later. The program opens with the designs that were open there last, so begin with **New** there, or you change the design of the person before you. Then type your own name, section and date at the top: a new design keeps the last ones. The tabs of the person before you can be closed; those designs stay under **File → My designs**.
+- The Scott Residence lab is one of the three choices under **New**. If it is missing there, somebody has turned it off on that computer: **File → Settings** turns it on again. Starter layouts and the before and after view are not offered there, because that plan is the students' own work. The lab's handout is course material and not part of this repository.
 
 ## Working on the program
 

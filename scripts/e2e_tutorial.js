@@ -40,13 +40,13 @@ async function desk(b) {
   ok(t && t.h === 'Welcome to Verdant Studio' && /Scott Residence/.test(t.text) && t.buttons.join() === 'Skip tutorial,Start', 'the tutorial opens by itself on the first start');
   ok(t.focus === 'next' && await p.getAttribute('.tourcard', 'aria-labelledby') === 'tourT', 'the keyboard starts on its Start button');
   await p.keyboard.press('Enter'); t = await p.tour();
-  ok(t.at === 'Step 1 of 8' && t.focus === 'next', 'Enter starts it and the keyboard stays on Next');
+  ok(t.at === 'Step 1 of 10' && t.focus === 'next', 'Enter starts it and the keyboard stays on Next');
   if (OUT) await p.screenshot({ path: OUT + '/tutorial-1.png' });
   await p.selectOption('#optCtx [data-bgpick]', { index: 1 }); t = await p.done();
   ok(t.done && /^Done:/.test(t.tri) && (await p.st()).items[0].bg, 'step 1: a yard background is checked off');
 
   t = await p.go();
-  ok(t.at === 'Step 2 of 8' && t.focus === '' && !t.done, 'after a mouse click the keyboard goes back to the plan');
+  ok(t.at === 'Step 2 of 10' && t.focus === '' && !t.done, 'after a mouse click the keyboard goes back to the plan');
   await p.click('#libList [data-sp="ceca"]'); await p.mouse.click(...await p.at(18, 26)); t = await p.done();
   ok(t.done && (await p.st()).items.some((i) => i.type === 'dtree'), 'step 2: a planted tree is checked off');
   if (OUT) await p.screenshot({ path: OUT + '/tutorial-2.png' });
@@ -73,17 +73,21 @@ async function desk(b) {
   await p.mouse.move(...c); for (let i = 0; i < 4; i++) await p.mouse.wheel(0, -240); await p.waitForTimeout(350);
   ok(!(await p.tour()).done, 'step 6 waits for the way back to the whole plan');
   await p.keyboard.down(' '); await p.mouse.down(); await p.mouse.move(c[0] + 30, c[1] + 10, { steps: 3 }); await p.mouse.up(); await p.keyboard.up(' ');
-  ok((await p.tour()).at === 'Step 6 of 8', 'holding Space to pan does not press the tutorial\'s buttons');
+  ok((await p.tour()).at === 'Step 6 of 10', 'holding Space to pan does not press the tutorial\'s buttons');
   await p.click('#zFit'); t = await p.done();
   ok(t.done, 'step 6: zooming in and showing the whole plan is checked off');
 
   await p.go(); await p.click('#bCheck'); t = await p.done();
   ok(t.done && await p.locator('#issues li').count() > 0, 'step 7: the design check is checked off');
   t = await p.go();
-  ok(t.at === 'Step 8 of 8' && t.rings.length === 2 && !t.tri, 'step 8 outlines Save and Export');
+  ok(t.at === 'Step 8 of 10' && t.rings.length === 2 && !t.tri, 'step 8 outlines Save and Export');
   t = await p.go('back');
-  ok(t.at === 'Step 7 of 8' && t.done, 'Back keeps what was checked off');
+  ok(t.at === 'Step 7 of 10' && t.done, 'Back keeps what was checked off');
   await p.go(); t = await p.go();
+  ok(t.at === 'Step 9 of 10' && t.h === 'Work on several projects' && t.rings.length === 1 && !t.tri && offPlan(t), 'step 9 outlines the tabs above the plan');
+  t = await p.go();
+  ok(t.at === 'Step 10 of 10' && t.h === 'Set it up for your work' && t.rings.length === 1 && /Settings/.test(t.tri) && !t.done && offPlan(t), 'step 10 outlines File, where the settings are');
+  t = await p.go();
   ok(t.h === 'You are ready to design' && t.buttons.join() === 'Clear what I tried,Back,Keep it', 'the end offers to keep or clear what was tried');
   if (OUT) await p.screenshot({ path: OUT + '/tutorial-end.png' });
   await p.fill('#fName', 'Ada'); await p.click('[data-tour="clear"]'); await p.waitForTimeout(100);
@@ -97,7 +101,7 @@ async function desk(b) {
   ok(!(await p.tour()), 'it does not open again on the next start');
   await p.click('[data-menu="4"]'); await p.click('[data-m="tour"]'); t = await p.tour();
   ok(t && t.at === 'Tutorial' && /Scott Residence/.test(t.text), 'Help → Tutorial opens it again');
-  for (let i = 0; i < 9; i++) t = await p.go();
+  for (let i = 0; i < 11; i++) t = await p.go();
   ok(t.buttons.join() === 'Back,Start designing', 'with nothing tried the end just closes');
   await p.go(); ok(!(await p.tour()) && (await p.st()).items.length === 3, 'and leaves the design alone');
   await p.context().close();
@@ -112,14 +116,14 @@ async function more(b) {
   await p.click('#libClose');
   await p.click('[data-menu="4"]'); await p.click('[data-m="tour"]');
   let t, fits = true, off = true, seen = true;
-  for (let i = 1; i <= 8; i++) { t = await p.go(); await p.waitForTimeout(30); if (!inside(t.card, 1280, 720) || t.over > 1) fits = false; if (!offPlan(t)) off = false; if (!t.rings.length || t.rings.some((r) => !inside(r, 1280, 720))) seen = false; if (i === 4) break; }
+  for (let i = 1; i <= 10; i++) { t = await p.go(); await p.waitForTimeout(30); if (!inside(t.card, 1280, 720) || t.over > 1) fits = false; if (!offPlan(t)) off = false; if (!t.rings.length || t.rings.some((r) => !inside(r, 1280, 720))) seen = false; if (i === 4) break; }
   ok(/practice/.test(t.text), 'an empty plan gets a tree to practice on');
   await p.click('[data-tour="tree"]'); let s = await p.st(); const tree = s.items[0];
   ok(s.items.length === 1 && tree.x > tree.r && tree.x < 82 - tree.r && tree.y > tree.r - 0.1 && tree.y + tree.r < 54, 'it stands in the yard, clear of the house: ' + [tree.x, tree.y, tree.r].join(' '));
   t = await p.tour(); ok(!t.done && !/practice/.test(t.text), 'and is not yet checked off');
   const [x, y] = await p.at(tree.x, tree.y); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 30, y, { steps: 3 }); await p.mouse.up();
   ok((await p.done()).done, 'moving it is');
-  for (let i = 5; i <= 8; i++) { t = await p.go(); await p.waitForTimeout(30); if (!inside(t.card, 1280, 720) || t.over > 1) fits = false; if (!offPlan(t)) off = false; if (!t.rings.length || t.rings.some((r) => !inside(r, 1280, 720))) seen = false; }
+  for (let i = 5; i <= 10; i++) { t = await p.go(); await p.waitForTimeout(30); if (!inside(t.card, 1280, 720) || t.over > 1) fits = false; if (!offPlan(t)) off = false; if (!t.rings.length || t.rings.some((r) => !inside(r, 1280, 720))) seen = false; }
   ok(fits, 'every card fits a 1280 × 720 screen'); ok(off, 'and stays off the plan'); ok(seen, 'and every step outlines something that shows');
   await p.go('skip');
   ok(!(await p.tour()) && await p.isHidden('#lib') && (await p.st()).items.length === 1, 'skipping half way keeps the plan and puts the library back');
@@ -127,11 +131,11 @@ async function more(b) {
   /* a first start that goes straight to a project of one's own: the card steps aside and leaves the new plan free */
   const f = await open(b, 1440, 760); await f.click('#bNew'); await f.click('[data-new="pro"]'); await f.click('#pjNext'); await f.click('#pjNext'); await f.click('#pjNext'); await f.click('#pjNext'); await f.waitForTimeout(700);
   let own = await f.tour(); ok(own && own.h === 'Your design is open' && !/Scott/.test(own.text) && offPlan(own) && !own.rings.length, 'after a new project the welcome speaks of that one and does not cover it');
-  own = await f.go(); ok(own.at === 'Step 1 of 8' && offPlan(own), 'and the steps start from there'); await f.context().close();
+  own = await f.go(); ok(own.at === 'Step 1 of 10' && offPlan(own), 'and the steps start from there'); await f.context().close();
   await p.click('#bNew'); await p.click('[data-new="custom"]'); await p.fill('#nfName', '<i>Elm</i> & Oak'); await p.click('#nfCreate'); await p.waitForTimeout(200);
   await p.keyboard.press('Escape'); await p.click('[data-menu="4"]'); await p.click('[data-m="tour"]'); t = await p.tour();
   ok(t.text.includes('You have <i>Elm</i> & Oak open'), 'the welcome names the design that is open');
-  for (let i = 0; i < 10 && await p.tour(); i++) await p.keyboard.press('Enter');
+  for (let i = 0; i < 12 && await p.tour(); i++) await p.keyboard.press('Enter');
   ok(!(await p.tour()), 'the whole tutorial works with Enter alone');
   await p.context().close();
 }
@@ -150,7 +154,7 @@ async function phone(b, w, h) {
   ok(await p.isHidden('#lib') && t.rings[0] && t.rings[0].y < t.card.y - 100, `${w} px: picking a plant closes the library and points at the plan`);
   const q = await p.at(20, 22); ok(q[1] > 0 && q[1] < t.card.y, `${w} px: the back yard shows above the card`);
   await p.touchscreen.tap(...q); t = await p.done(); ok(t.done, `${w} px: the planted tree is checked off`);
-  for (let i = 3; i <= 8; i++) { t = await p.go(); await p.waitForTimeout(300); t = await p.tour(); look(); if (i > 3 && await p.isVisible('#lib')) fits = false; }
+  for (let i = 3; i <= 10; i++) { t = await p.go(); await p.waitForTimeout(300); t = await p.tour(); look(); if (i > 3 && await p.isVisible('#lib')) fits = false; }
   ok(fits, `${w} px: every card fits`); ok(seen, `${w} px: every step shows what it is about`);
   t = await p.go(); await p.tap('[data-tour="clear"]'); await p.waitForTimeout(100);
   ok(!(await p.tour()) && !(await p.st()).items.length && await p.isHidden('#lib'), `${w} px: cleared and closed`);

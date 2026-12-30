@@ -355,6 +355,7 @@ function readMe() { try { const m = JSON.parse(localStorage.getItem(ME_KEY) || '
 function writeMe(m) { try { localStorage.setItem(ME_KEY, JSON.stringify(m)); } catch (e) { /* fine without */ } }
 let pj = null;                     // the choices on the setup screen while it is open
 let jobs = [];                     // what is left to draw by hand in a new project: 'lot', 'house'
+const JOB_TOOLS = { lot: 'lotline', house: 'building' };
 const PJ_STEPS = [['project', 'Project'], ['lot', 'Lot'], ['house', 'House'], ['yard', 'Yard']];
 function shapeTile(P, extra) {
   const xs = P.map((q) => q[0]), ys = P.map((q) => q[1]), x1 = Math.min(...xs), y1 = Math.min(...ys), w = Math.max(...xs) - x1, h = Math.max(...ys) - y1, k = 34 / Math.max(w, h * 1.1);
@@ -533,8 +534,8 @@ function pjCreate() {
   if (!f.own) { st.title = {}; for (const k of ['address', 'company', 'contact']) if (f[k].trim()) st.title[k] = f[k].trim(); writeMe({ company: f.company.trim(), contact: f.contact.trim(), designer: f.designer.trim() }); st.meta.section = ''; } else if (f.address.trim()) st.title = { address: f.address.trim() };
   st.wants = f.own ? BRIEFS[f.kind].wants.map((t) => ({ t, d: false })) : [];
   st.customPlants = clone(state.customPlants || []);
-  jobs = todo;
   closeDialog(); switchTo(st, `New project: ${st.site.name}`);
+  jobs = todo;
   /* the layout is a step of its own in the history: undo leaves the empty yard */
   const added = on.length ? applyStarters(state, on, { style: f.pick.style, ids: f.ids + 's' }) : null;
   if (added && added.items.length) { renderPlan(); renderProps(); commit('Starter layout: ' + starterNames(added.done)); }
@@ -559,7 +560,7 @@ function nextJob() {
   if (j === 'house') { delete toolPreset.building; setTool('building'); toast('Now click each corner of the house. Click the first corner again to finish.'); }
 }
 function drawLot() {
-  if (isScott()) { toast('The Scott lab lot is fixed. Use New to start a project with a lot of your own.'); return; }
+  if (isScott()) { toast('The lot of the Scott plan is fixed. Use New to start a project with a lot of your own.'); return; }
   closeDialog(); if (sel.length) select(null);
   setTool('lotline');
 }

@@ -2,13 +2,16 @@ const { chromium } = require('./launch');
 /* The Scott Residence lab stays the way classes know it. fixtures/scott-lab.json holds a student design with one of nearly
  * everything, and what the app said about it before the starter layouts and the before and after view were added: every menu, the
  * library's Garden tab, the schedule, the cost, the design check, the Show tab, the Export dialog and the panels of single items.
- * This check opens the design and compares, word for word.
+ * This check opens the design and compares, word for word. Then it does the same where the lab is turned off (File → Settings): a design of the lab that is
+ * opened there still says the same, only the class is left out.
  *   node scripts/e2e_lab.js [output-dir]
  * After a change to the lab that is wanted: node scripts/e2e_lab.js --write puts what it says now into the fixture. */
 const path = require('path'), fs = require('fs');
 const FIX = path.resolve(__dirname, 'fixtures/scott-lab.json'), write = process.argv.includes('--write');
 const URL = 'file://' + path.resolve(process.env.LAB_HTML || path.resolve(__dirname, '../dist/verdant-studio.html'));
 const ok = (c, m) => { if (!c) process.exitCode = 1; console.log((c ? '[lab] ok: ' : '[lab] FAIL: ') + m); };
+
+const OFF = { 'menu File': ['Export to turn in…', 'Export plan…'], 'Export dialog': ['Reset to the Scott lab title', 'Reset to the Scott Residence title'] };   // where the class is left out when the lab is turned off, and what it says instead
 
 /* what the app says about the design, part by part */
 async function read(p) {
@@ -41,6 +44,10 @@ async function read(p) {
     if (/^Properties of/.test(k)) { props.push(k); if (!same) ok(false, k + diff); } else ok(same, k + (same ? ' says what it always said' : diff));
   }
   ok(props.length === n, `the panels of all ${props.length} items were compared`);
+  /* the lab turned off, and the same design opened from its file */
+  const off = await b.newContext({ viewport: { width: 1440, height: 900 }, offline: true }), q = await off.newPage(); q.setDefaultTimeout(15000); q.on('pageerror', (e) => errs.push(String(e.stack || e))); await q.goto('file://' + FIX); await q.evaluate(() => localStorage.setItem('scottDesign.lab', 'off')); await q.goto(URL, { timeout: 120000 }); await q.waitForTimeout(300);
+  await q.setInputFiles('#fileIn', { name: 'scott.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fix.design)) }); await q.waitForTimeout(700); const without = await read(q), other = Object.keys(now).filter((k) => now[k].replace(...(OFF[k] || ['', ''])) !== without[k]), left = Object.values(without).join(' | ').match(/turn(ed)? in|instructor|blackboard|agps|the class\b/ig);
+  ok(!other.length && !left, `with the lab turned off its design says the same, and nothing speaks of the class (different: ${other.join(', ') || 'nothing'}${left ? `; it says ${[...new Set(left)].join(', ')}` : ''})`); await off.close();
   await p.screenshot({ path: path.join((process.argv[2] && !write ? process.argv[2] : (fs.mkdirSync(path.resolve(__dirname, '../test-output'), { recursive: true }), path.resolve(__dirname, '../test-output'))), 'lab.png') }).catch(() => {});
   ok(!errs.length, errs.length ? 'console errors: ' + errs.slice(0, 3).join(' | ') : 'no console errors'); ok(!reqs.length, 'no network requests');
   await b.close();

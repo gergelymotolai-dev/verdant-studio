@@ -88,29 +88,27 @@
   window.verdantWindow = {
     /* 'saved' or 'declined', or an error when the file could not be handed over. One Save window at a time: the next file waits. id: the design it belongs to, for the name it gets */
     save(name, blob, id = '') {
-      const key = `${count} ${name}`;
-      if (going.has(key)) return going.get(key);   // pressed again before the Save window was there, and nothing has changed since: it comes once
+      const key = [count, id, blob.size, name].join(' ');
+      if (going.has(key)) return going.get(key);   // pressed again before the Save window was there, and nothing has changed since: it comes once. The design in another tab can have the same name
       const r = turn.then(() => { asking = true; return send(`save ${blob.size} ${id} ${name}`, blob); }).finally(() => { asking = false; going.delete(key); });
-      turn = r.then((how) => { if (how === 'saved' && /\.json$/.test(name)) short = false; }, () => {});   // the plan is in a file now
+      turn = r.catch(() => {});
       going.set(key, r);
       return r;
     },
     /* A design from this file is on the screen, says the page: it does not take every file. Save goes on in it then, and not in the one of another version. The page cannot see where it lies, but the engine tells
      * the program (from 2023 on; an older one does not: then Save offers a name of its own). id: the number that the design has here */
     opened(file, id) {
-      const one = origins.get(file) || file; ids.add(id);
+      const one = origins.get(file) || file; ids.add(id); taken = file;
       if (one > 0) say(`opened ${one} ${id}`); else try { host.postMessageWithAdditionalObjects(`from ${id}`, [one]); } catch (e) { say(`from ${id}`); }
     },
-    /* did it come from outside, dropped on the window or opened in Windows? The page asks before such a file takes the place of a plan that is kept nowhere */
-    outside: (file) => origins.has(file),
     /* the version of the program and the licenses of its parts */
     about: () => fetch('/licenses.txt').then((r) => r.text()),
   };
 
-  /* a file goes the way of one chosen in the Open window, with the same checks and the same messages. Several of them go in the order in which they came: the last one stays on the screen, the others are
-   * under My designs, and a line says so */
+  /* a file goes the way of one chosen in the Open window, with the same checks and the same messages. Several of them go in the order in which they came: each opens in a tab of its own, the last one is on the
+   * screen, and a line says so */
   const origins = new WeakMap();   // a file as the page has it -> the one that was dropped, or the number of one that the program hands out
-  let opening = Promise.resolve(), waiting = 0, came = 0, opened = 0; const ids = new Set();   // ids: which designs are in them
+  let opening = Promise.resolve(), waiting = 0, came = 0, opened = 0, taken = null; const ids = new Set();   // ids: which designs are in them; taken: the file that the page opened last
   function open(get, number) {
     if (!waiting++) ids.clear();
     opening = opening.then(async () => {
@@ -118,13 +116,13 @@
       if (!file || !input) return;
       t.items.add(file); input.files = t.files; came++; origins.set(input.files[0], number || file);
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      const pause = (ms) => new Promise((r) => setTimeout(r, ms)), there = () => document.getElementById('toast').textContent.startsWith(`Opened ${file.name}`);
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms)), there = () => taken !== null && taken === input.files[0];
       await Promise.race([file.text(), pause(15000)]);   // the page reads it in the same way, at the same time
       for (let i = 0; i < 20 && !there(); i++) await pause(25);
       if (there()) opened++;
     }).catch(() => {}).then(() => {   // one that cannot be read is still where it was
       if (--waiting) return;
-      if (came > 1 && opened) hint(`${opened < came ? `Only ${opened} of ${came} files could be opened.` : `${came} files were opened.`}${opened < 2 ? '' : ids.size < opened ? ' The last one is on the screen. Files that began as the same design take each other’s place here: open those one at a time.' : ' The last one is on the screen, the others are under File → My designs.'}`);
+      if (came > 1 && opened) hint(`${opened < came ? `Only ${opened} of ${came} files could be opened.` : `${came} files were opened.`}${opened < 2 ? '' : ids.size < opened ? ' Where two of them are the same design, they share a tab.' : ' Each has a tab of its own above the plan.'}`);
       came = opened = 0;
     });
   }
@@ -139,9 +137,16 @@
     if (what === 'keep' || what === 'leave') {   // the computer may be off in a moment, or the database has just been away; the program is about to end (“wipes” after it: on a computer that then throws everything away)
       whole(true); dispatchEvent(new Event('pagehide'));   // the page writes what it has not written yet
       if (!asking) { if (behind) keep(); await turn; }
-      let loose = ''; try { if (short) short = !verdantWindow.kept(); if (rest || tried) loose = verdantWindow.loose(rest ? {} : safe); } catch (err) { /* then nobody knows */ }
-      say((what === 'leave' ? 'left' : 'safe') + (short ? ' short' : loose ? ` loose ${loose}` : ''));
+      let lost = short, loose = '', tab = null;   // short: the last thing that the page wrote, for when it cannot say it itself
+      try {
+        lost = !verdantWindow.kept();
+        if (!lost) { tab = verdantWindow.adrift()[0]; lost = !!tab; }
+        if (rest || tried) loose = verdantWindow.loose(rest ? {} : safe);
+      } catch (err) { /* then nobody knows */ }
+      say((what === 'leave' ? 'left' : 'safe') + (lost ? ' short' : loose ? ` loose ${loose}` : ''));
+      if (tab && what === 'leave') verdantWindow.show(tab);
     }
+    if (what === 'show') try { const tab = verdantWindow.kept() && verdantWindow.adrift()[0]; if (tab) verdantWindow.show(tab); } catch (err) { /* then nobody knows */ }   // Windows says “Press Cancel, then Save”
   });
 
   /* a line in the look of the page's own messages, for things that the page does not know of. One at a time: a new one takes the place of the last one, and the same again only stays longer */

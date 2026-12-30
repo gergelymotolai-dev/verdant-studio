@@ -631,7 +631,7 @@
   ]
  },
  "says": {
-  "menu File": "New design…Ctrl+Alt+N | My designs… | Open design file…Ctrl+O | Save design fileCtrl+S | Lot and project settings… | Change the lot shape… | Edit property line shape | Import trace image… | Export to turn in…Ctrl+E | Cost estimate and proposal… | Start over (clear this plan)…",
+  "menu File": "New design…Ctrl+Alt+N | My designs… | Open design file…Ctrl+O | Save design fileCtrl+S | Lot and project settings… | Change the lot shape… | Edit property line shape | Import trace image… | Export to turn in…Ctrl+E | Cost estimate and proposal… | Start over (clear this plan)… | Settings…",
   "menu Edit": "UndoCtrl+Z | RedoCtrl+Y | CutCtrl+X | CopyCtrl+C | PasteCtrl+V | DuplicateCtrl+D | DeleteDel | Select allCtrl+A | DeselectEsc",
   "menu View": "Zoom inCtrl + | Zoom outCtrl − | Fit planCtrl+0 | Actual print sizeCtrl+1 | Rendered plan | Color line drafting | Black & white drafting | 10 ft grid | Notes & labels | Utility lines | Plant tags | Functional diagram | Night view (landscape lighting) | Sun and shade study | Seasons and plant growth… | House floor plan detail | Snap | Plant library",
   "menu Arrange": "Bring to frontCtrl+Shift+] | Bring forwardCtrl+] | Send backwardCtrl+[ | Send to backCtrl+Shift+[ | Align left edges | Align centers | Align right edges | Align top edges | Align middles | Align bottom edges | Distribute across | Distribute down | Fence the property line | Fill the yard with lawn | Yard background: grass, flower bed… | Repeat in a row or grid… | Flip left to right | Flip top to bottom | GroupCtrl+G | UngroupCtrl+Shift+G | Rotate 90° | Lock / unlockCtrl+L",

@@ -602,18 +602,18 @@ async function svgToCanvas(svgText, w, h, scale) {
 }
 async function exportProposal(btn) {
   flush();
-  const old = btn ? btn.innerHTML : '';
+  const old = btn ? btn.innerHTML : '', D = fileOf();
   if (btn) { btn.disabled = true; btn.textContent = 'Working…'; }
   try {
     const pages = proposalPages(), canvases = [];
     for (const p of pages) canvases.push(await svgToCanvas(p, 816, 1056, 2.5));
     let jsPDF;
-    try { jsPDF = await loadJsPDF(); } catch (e) { pngFallback(canvases[0].toDataURL('image/png'), "The PDF maker couldn't load. You can save the first page as an image instead."); return; }
+    try { jsPDF = await loadJsPDF(); } catch (e) { pngFallback(canvases[0].toDataURL('image/png'), "The PDF maker couldn't load. You can save the first page as an image instead.", '', D); return; }
     const pdf = new jsPDF({ unit: 'in', format: 'letter', orientation: 'portrait', compress: true });
-    pdf.setProperties({ creator: 'Verdant Studio', title: projName() + ' — Landscape proposal', author: state.meta.name || '' });
+    pdf.setProperties({ creator: 'Verdant Studio', title: D.title + ' — Landscape proposal', author: D.by });
     canvases.forEach((c, i) => { if (i) pdf.addPage('letter', 'portrait'); pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 8.5, 11, undefined, 'FAST'); });
-    const r = await saveBlob(slug() + '-proposal.pdf', pdf.output('blob'));
-    if (r === 'saved') toast(`Proposal saved (${pages.length} page${pages.length === 1 ? '' : 's'})`); else if (r === 'declined') toast('Save canceled'); else pngFallback(canvases[0].toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : NOT_SAVED);
+    const r = await saveBlob(D.name + '-proposal.pdf', pdf.output('blob'), D.pid);
+    if (r === 'saved') toast(`Proposal saved (${pages.length} page${pages.length === 1 ? '' : 's'})`); else if (r === 'declined') toast('Save canceled'); else pngFallback(canvases[0].toDataURL('image/png'), r === 'framed' ? framedNote() : NOT_SAVED, '', D);
   } catch (e) {
     openDialog(`<h3>The proposal didn't work</h3><p class="err">${esc(e.message || 'Something went wrong.')}</p><div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
   } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
@@ -679,5 +679,7 @@ function showProGuide() {
     ['Cost estimate and proposal', 'Cost tab: every plant and material priced from the takeoff, with prices you can overtype, labor, tax and a design fee. Saves a client proposal (PDF) or a spreadsheet (CSV).'],
     ['Repeat, flip and group', 'Arrange menu: repeat a selection in a row or grid (hedges, tree rows, sprinkler heads), mirror it, or group items so they move as one.'],
   ];
+  rows.unshift(['Several projects at once', 'Every design you start or open has a tab of its own above the plan. Click a tab to go on with that project, + to start another one, × to close it: the design stays under File → My designs.']);
+  rows.push(['Scott Residence lab', `File → Settings: ${labOn ? 'turn the class project off if you design for clients or for yourself' : 'the class project is turned off here, and you can turn it on again'}.`]);
   openDialog(`<h3>Professional tools</h3><table>${rows.map(([a, b]) => `<tr><td style="white-space:nowrap;vertical-align:top;padding-right:10px"><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><div class="btnrow"><button type="button" class="btn" data-close autofocus>Close</button></div>`);
 }

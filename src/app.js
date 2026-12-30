@@ -4,6 +4,8 @@
 
 /* ------------------------------------------------------------------ constants */
 const $ = (id) => document.getElementById(id);
+/* The Windows program (windows/) shows this same page in a window of its own. There a file goes through its Save window, and the texts don't speak of a browser */
+const inWindow = window.verdantWindow || null, BROWSER = inWindow ? 'program' : 'browser', NOT_SAVED = inWindow ? 'The file could not be saved.' : "This page can't save the file here.";
 const PX = 9.6, X0 = 120, Y0 = 128;
 const CORE_T = `scale(${1 / PX}) translate(${-X0},${-Y0})`;
 const LOT = { w: 82, h: 111 };
@@ -106,6 +108,21 @@ const uid = () => 'i' + Date.now().toString(36) + (idSeq++).toString(36) + Math.
 const scottWants = () => WANTS.map((t) => ({ t, d: false }));
 function blankState() { return { version: 3, pid: uid(), meta: { name: '', section: '', date: '' }, wants: scottWants(), items: [] }; }
 const isScott = () => !state.site;
+/* Two questions that must not be mixed up: `isScott()` asks about the design on the screen, `labOn` whether the program offers the Scott lab and speaks of the class at all. A professional turns that off (File →
+ * Settings). A Scott design that is there keeps its numbers, its sheet and its file all the same */
+const LAB_KEY = 'scottDesign.lab';
+let labOn = true; try { labOn = localStorage.getItem(LAB_KEY) !== 'off'; } catch (e) { /* nothing is kept here */ }
+const planKind = (st = state) => (!st.site ? 'scott' : st.site.pro ? 'pro' : 'custom');
+const kindName = (kind) => (kind === 'scott' ? (labOn ? 'Scott Residence lab' : 'Scott Residence plan') : kind === 'pro' ? 'Client project' : 'Own yard');
+const turnIn = () => labOn && !(state.site && state.site.pro);   // does one hand this in for the class?
+const classWords = (s) => (labOn ? s : s.replace(' for students', ' for beginners'));   // two texts of the library
+/* what a start begins with when there is no plan: the lab, or an empty project. Name, section and date go along, and one's own plants */
+const yardState = () => Object.assign(blankState(), { wants: [], site: { kind: 'custom', name: 'Untitled project', client: '', w: 95, h: 130, street: 'bottom', north: 0, streetName: '', lotk: lotPlan({ k: 'rect', w: 95, d: 130 }), pro: true } });
+function startState() {
+  const st = labOn ? blankState() : yardState(), own = state.customPlants;
+  st.meta = { ...state.meta }; if (own && own.length) st.customPlants = clone(own);
+  return st;
+}
 function lotPoly() {
   if (isScott()) return [[0, 0], [82, 0], [82, 111], [0, 111]];
   const st = state.site;
@@ -162,7 +179,8 @@ const view = { cx: 41, cy: 58, k: 6, site: false, util: false, grid: false, diag
 let hist = [], hIdx = -1, commitTimer = null, pendingLabel = 'Edit';
 let checkRun = false;
 let draft = null, hover = null, measure = null, marquee = null, snapMark = null, snapPond = false, snapGuide = [], stateRev = 0;
-let clip = [], clipN = 0, pasteN = 0;   // clipN: how many of them were selected; the rest stands in a copied bed
+let clip = [], clipN = 0, clipFrom = '', clipLot = '', clipOwn = [];   // clipN: how many of them were selected; the rest stands in a copied bed. Then the design it is from, its lot, and the plants of one's own that are in it
+const pasted = new Map();          // how often into which design
 const toolPreset = { wall: { style: 'seat', height: 1.5, width: 1.5 } };
 const bedFormPref = { perennial: 'oval', annual: 'oval', groundcover: 'round' };
 const drawSmooth = { bedShape: true, lawnShape: true, paveShape: false, wall: false, lights: false, pondShape: true, stream: true };
@@ -191,22 +209,22 @@ function imgToken(src) {
   imgPool.set(tok, src);
   return tok;
 }
-function snapshot() {
-  const im = state.site && state.site.img;
-  if (!im || typeof im.src !== 'string' || im.src.length < 4000) return JSON.stringify(state);
+function snapshot(st = state) {
+  const im = st.site && st.site.img;
+  if (!im || typeof im.src !== 'string' || im.src.length < 4000) return JSON.stringify(st);
   const src = im.src;
   im.src = imgToken(src);
-  try { return JSON.stringify(state); } finally { im.src = src; }
+  try { return JSON.stringify(st); } finally { im.src = src; }
 }
 function fromSnapshot(s) {
   const st = JSON.parse(s), im = st.site && st.site.img;
   if (im && imgPool.has(im.src)) im.src = imgPool.get(im.src);
   return st;
 }
-/* the full text of a snapshot of the plan on the screen, photo and marks included, for the storage */
-function fullText(s) {
+/* the full text of a snapshot, photo and marks included, for the storage. marks: those of the plan on the screen, or of one that waits behind its tab */
+function fullText(s, marks = saves) {
   const t = imgPool.size && s.indexOf('\\u0001img:') >= 0 ? JSON.stringify(fromSnapshot(s)) : s;
-  return saves ? `${t.slice(0, -1)},"saves":"${saves}"}` : t;
+  return marks ? `${t.slice(0, -1)},"saves":"${marks}"}` : t;
 }
 function commit(label) {
   if (tidyBg()) renderPlan();
@@ -230,9 +248,10 @@ function jumpTo(i) {
 function undo() { flush(); if (hIdx <= 0) { toast('Nothing to undo'); return; } toast('Undo ' + hist[hIdx].label); jumpTo(hIdx - 1); }
 function redo() { flush(); if (hIdx >= hist.length - 1) { toast('Nothing to redo'); return; } jumpTo(hIdx + 1); toast('Redo ' + hist[hIdx].label); }
 function restore(s) {
+  const own = JSON.stringify(state.customPlants || []);
   stateRev++;
   state = fromSnapshot(s);
-  registerCustom(state.customPlants);
+  registerCustom(state.customPlants); if (JSON.stringify(state.customPlants || []) !== own) { if (!PLANT_BY_ID[libSp]) libSp = SP_DEFAULT.dtree; renderLib(); }
   sel = sel.filter((id) => byId(id));
   autosave(s);
   syncMeta(); renderAll();
@@ -241,7 +260,8 @@ let storageWarned = false, warnTimer = 0, warnText = '';
 function readIndex() { try { return JSON.parse(localStorage.getItem(INDEX_KEY) || '{}') || {}; } catch (e) { return {}; } }
 /* Every change saves the current design at once. Its copy in My designs (and the list entry) follows a moment
  * later, so a burst of edits writes the big copy once; `now` forces it (switching designs, closing the page). */
-let projPending = null, projTimer = 0, projText = null, planOk = true;   // projText: the copy in My designs as this tab last knew it; planOk: the plan that a start opens is the one on the screen
+let projPending = null, projTimer = 0, projText = null, planOk = true;   // projText: what is in My designs under the number of this design, as this window last read or wrote it (null: nothing); planOk: the plan that a start opens is the one on the screen
+let planText = null, planAt = 0, planSeen = false, moved = null;   // what this window has written for the next start last, or read there when it began, when that was, and whether somebody has only looked at that design; the design that this window has moved from there into My designs
 /* said once each time it happens, when the message that is there now has gone (“Opened …”), or after six seconds of messages. When another one takes its place before it can be read, it comes again. */
 function storageFull(e) {
   const why = e ? String(e.name) + e.message : '';
@@ -257,32 +277,51 @@ function storageFull(e) {
 }
 /* everything is kept again, or another design comes: the next time has to be said, too */
 function storageFine() { storageWarned = false; clearTimeout(warnTimer); }
-/* Runs `write`, which puts something into the browser's storage. When that is full, the copies that keepOther made of versions that were saved to a file give way, the oldest first, but not the last one of a
- * design (nor `pid`, which is being written). If that does not help either, they come back. */
+/* Runs `write`, which puts something into the browser's storage. When that is full, closed versions of a design that are in a file as they are give way, the oldest first: the copies that keepOther made (`of`),
+ * and those with a number of their own beside it (versionId, besideId). The last one of each design stays, nobody can tell whether its file got to where it was meant to go. If that does not help either, they come
+ * back. pid: what is being written, which will be another version by then */
 function store(write, pid) {
   const gone = [];
   for (;;) {
     try { write(); return; } catch (e) {
-      const idx = readIndex(), all = Object.keys(idx).filter((k) => idx[k].of).sort((a, b) => idx[a].t - idx[b].t);
-      const old = /quota/i.test(e.name + e.message) && all.find((a, i) => a !== pid && all.slice(i + 1).some((b) => idx[b].of === idx[a].of));
+      if (!/quota/i.test(e.name + e.message)) throw e;
+      const idx = readIndex(), all = Object.keys(idx).filter((k) => k !== pid && !tabOf(k) && safeInFile(k, idx[k])).sort((a, b) => idx[a].t - idx[b].t), of = (k) => [(idx[k].of || k).replace(/_+$/, ''), idx[k].name, idx[k].client, idx[k].by].join('\n');
+      const old = all.find((a, i) => all.slice(i + 1).some((b) => of(b) === of(a)));
       if (old) { gone.push([old, localStorage.getItem(PROJ_KEY(old)) || '', idx[old]]); localStorage.removeItem(PROJ_KEY(old)); delete idx[old]; }
-      else for (const [k, was, entry] of gone) { localStorage.setItem(PROJ_KEY(k), was); idx[k] = entry; }
+      else {
+        if (gone.length && pid && !inTable(idx, pid)) localStorage.removeItem(PROJ_KEY(pid));   // it has got no line in the list, and they need the room
+        for (const [k, was, entry] of gone) { localStorage.setItem(PROJ_KEY(k), was); idx[k] = entry; }
+      }
       if (gone.length) localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
       if (!old) throw e;
     }
   }
 }
-/* '1' or '2': there was no room for what is on the screen, so the next start opens something older. It says so then, until that is drawn on or a design is opened. '2': it is in My designs. '3': it is there,
- * and what the next start would open is an older version of the same design: then it takes the one in My designs, or the older one would go over it there. This is one letter from the first change on: there is room
- * for that in a full storage, too */
+/* is a design in a file just as My designs has it? That has to be read and compared only once for each of its versions */
+const inFiles = new Map();
+function safeInFile(pid, r) {
+  if (r.of) return true;
+  if (!r.saved && !r.file) return false;
+  const key = [r.t, r.saved, r.file].join(), was = inFiles.get(pid); let yes = false;
+  if (was && was[0] === key) return was[1];
+  try { yes = [r.saved, r.file].includes(markIn(stored(pid))); } catch (e) { /* it cannot be read */ }
+  inFiles.set(pid, [key, yes]); return yes;
+}
+/* Two things can be wrong with the plan of the next start, when there was no room for it: it is not what is on the screen, and it can be an older version of a design that My designs has in a newer one. The start
+ * then takes that one, or the older version would go over it there. '1' or '4': what is on the screen is kept nowhere. '2' or '3': it is in My designs. '3' and '4': the plan of the next start is such an older
+ * version. This stays until that plan is written again. The next start says what is not there, until its design is drawn on or another one is opened. One letter from the first change on: there is room for that in a
+ * full storage, too */
 const OLDER_KEY = 'scottDesign.older'; let starting = true;
 function older(v) {
   try { const was = localStorage.getItem(OLDER_KEY); if (v && v !== was && !(starting && v === '0')) localStorage.setItem(OLDER_KEY, v); return was; } catch (e) { return ''; }   // nothing is kept here
 }
+const nextOld = () => older() > '2', oldNext = () => older(/[14]/.test(older()) ? '4' : '3');
+const lateNote = (pid) => older(nextOld() || nextIs() === pid ? '3' : '2');   // it is in My designs
 function flushProj() {
   clearTimeout(projTimer); projTimer = 0;
   const p = projPending;
-  if (!p) return;
+  if (!p || (p.theirs && theirsKept(p)) || goneOn()) return;
+  if (ownNumber()) { autosave(snapshot(), true); return; }
   try {
     store(() => {
       localStorage.setItem(PROJ_KEY(p.pid), p.text);
@@ -290,16 +329,40 @@ function flushProj() {
       idx[p.pid] = Object.assign(p.entry, { file, saved });
       localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
     }, p.pid);
-    projPending = null; projText = p.text; if (p.ok) storageFine(); else older(pidIn(localStorage.getItem(STORE_KEY)) === p.pid ? '3' : '2');
-  } catch (e) { if (!p.ok) older('1'); try { if (!readIndex()[p.pid]) localStorage.removeItem(PROJ_KEY(p.pid)); } catch (x) { /* nothing is kept here */ } storageFull(e); }   // a text without a line in the list would never be found again. It is still pending: planKept tries it again
+    projPending = null; projText = p.text; if (p.ok) storageFine(); else { lateNote(p.pid); renderTabs(); }   // no mark: it is kept after all
+    const next = p.ok && localStorage.getItem(STORE_KEY); if (next && next !== p.text && pidIn(next) === p.pid) oldNext();   // another window has looked at the version before this one, and has written that for the next start
+    if (tabs.some((t) => t.held && !t.held.kept)) keepTabs();   // there may be room now for one that waits behind its tab
+    saveTabs();
+  } catch (e) { if (!p.ok) older(nextOld() ? '4' : '1'); try { if (!readIndex()[p.pid]) localStorage.removeItem(PROJ_KEY(p.pid)); } catch (x) { /* nothing is kept here */ } saveTabs(); renderTabs(); storageFull(e); }   // a text without a line in the list would never be found again. It is still pending: planKept tries it again
+}
+/* What the next start opens: one place for all windows. look: somebody only looks at that design, and it is in My designs: then nothing gives way for it, and nothing is written where the same design stands
+ * already: another window may just have drawn in it, and what it writes arrives here a moment later. In a full storage another design can be only there, because My designs has no room for it. Then it stays when
+ * somebody only looks. Before a plan in which something was drawn comes there, it goes into My designs, into the room that it leaves here, or stays as well. Returns why the plan could not be written */
+function keepPlan(text, look) {
+  const write = () => { localStorage.setItem(STORE_KEY, text); planText = text; planAt = Date.now(); planSeen = !!look; };
+  try {
+    const next = localStorage.getItem(STORE_KEY);
+    if (next !== null && (look || next !== planText || tabs.some((t) => t.held && !t.held.kept))) {
+      const pid = pidIn(next);
+      if (pid === state.pid) { if (look && !nextOld()) { older('0'); planOk = true; return null; } }
+      else if (onlyThere(next, pid) && (look || !moveNext(next, pid))) { planOk = false; return new Error('quota'); }
+    }
+  } catch (e) { /* nothing is kept here */ }
+  try { if (look) write(); else store(write); older('0'); planOk = true; return null; } catch (e) { planOk = false; return e; }
+}
+const onlyThere = (next, pid) => !!pid && !nextOld() && !sameIn(stored(pid), next) && !emptyText(next);
+function moveNext(next, pid) {
+  const done = setAside(JSON.parse(next), Date.now());
+  if (done) moved = { pid, text: stored(pid) };
+  return done;
 }
 function autosave(s, now) {
-  const text = fullText(s);
-  let ok = true;
-  try { store(() => localStorage.setItem(STORE_KEY, text)); older('0'); } catch (e) { ok = false; storageFull(e); if (!(older() > '1')) older('1'); }
-  planOk = ok;
-  projPending = { pid: state.pid, text, ok, entry: { name: projName(), kind: isScott() ? 'scott' : state.site.pro ? 'pro' : 'custom', t: Date.now(), n: state.items.length, by: state.meta.name || '' } };
+  if (ownNumber()) s = snapshot();
+  const text = fullText(s), no = keepPlan(text);
+  if (no) { storageFull(no); if (!(older() > '1')) older('1'); }
+  projPending = { pid: state.pid, text, ok: !no, entry: { name: projName(), ...(!isScott() && state.site.client ? { client: state.site.client } : {}), kind: planKind(), t: Date.now(), n: state.items.length, by: state.meta.name || '' } };
   if (now) flushProj(); else { clearTimeout(projTimer); projTimer = setTimeout(flushProj, 700); }
+  renderTabs();
 }
 /* A design that is too much for the browser must not come back at every start. Before a whole design is drawn it is noted when, for which time in a row, and which design; the note is thrown away once the
  * design is on the screen, or when the page is closed or put in the background, but not when the drawing failed. A start that finds that the last two tries at its design never got that far begins with a new plan (boot). One alone may be a tab
@@ -319,6 +382,8 @@ function allDrawn() {   // all of it is drawn, but not on the screen yet
 }
 addEventListener('pagehide', isDrawn);
 document.addEventListener('visibilitychange', () => { if (document.hidden) isDrawn(); });
+/* the line of a design in the list of My designs */
+const lineOf = (st, t) => ({ name: projNameOf(st), client: (st.site && st.site.client) || undefined, kind: planKind(st), t, n: st.items.length, by: (st.meta && st.meta.name) || '' });
 /* a design goes into My designs without being opened: all of it, or nothing when there is no room */
 function putAway(was, pid, t, of) {
   const key = PROJ_KEY(pid), old = localStorage.getItem(key), text = JSON.stringify(Object.assign(was, { pid }));
@@ -326,48 +391,54 @@ function putAway(was, pid, t, of) {
     store(() => {
       localStorage.setItem(key, text);
       const idx = readIndex();
-      idx[pid] = Object.assign({}, idx[pid], { name: projNameOf(was), kind: !was.site ? 'scott' : was.site.pro ? 'pro' : 'custom', t: t || Date.now(), n: was.items.length, by: (was.meta && was.meta.name) || '', of });
+      idx[pid] = Object.assign({}, idx[pid], lineOf(was, t || Date.now()), { of });
       localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
     }, pid);
   } catch (e) { if (old === null) localStorage.removeItem(key); else localStorage.setItem(key, old); throw e; }
 }
-/* the same for the design a start would open. It is moved: a storage that is nearly full has room for it once, but not twice. */
+/* the same for the design a start would open. It is moved: a storage that is nearly full has room for it once, but not twice. Another design that is only there, or there in its last version, stays */
 function setAside(was, t) {
   let old = null;
-  try { old = localStorage.getItem(STORE_KEY); localStorage.removeItem(STORE_KEY); putAway(was, was.pid, t || (readIndex()[was.pid] || {}).t); return true; } catch (e) { if (old !== null) localStorage.setItem(STORE_KEY, old); return false; }
+  try {
+    old = localStorage.getItem(STORE_KEY); const pid = pidIn(old);
+    if (old !== null && pid !== was.pid && !sameIn(stored(pid), old)) old = null; else localStorage.removeItem(STORE_KEY);
+    putAway(was, was.pid, t || (readIndex()[was.pid] || {}).t); return true;
+  } catch (e) { if (old !== null) localStorage.setItem(STORE_KEY, old); return false; }
 }
-/* Is what was drawn here really in My designs? Not when the storage is full or the page may not store anything. Nothing is written unless it is missing there: another tab may have drawn on in the same design. */
+/* Is what was drawn here really in My designs? Not when the storage is full or the page may not store anything. Nothing is written unless it is missing there: another window may have drawn on in the same design. */
 function planKept() {
   try {
-    flush();
+    flush(); if (goneOn()) return true;
+    if (projPending && projPending.theirs) flushProj();
     if (projPending || localStorage.getItem(PROJ_KEY(state.pid)) === null) autosave(snapshot(), true);
     return !projPending;
   } catch (e) { return false; }
 }
-/* The plan is written once more although nothing was drawn: the next start would open a deleted design, or there is room for the plan on the screen now (showMine). Not over what another tab has drawn in the
- * same design since: this one may only have looked at it. Then the next start opens the version of the other tab */
+/* The plan is written once more although nothing was drawn: the next start would open a deleted design, or there is room for the plan on the screen now (showMine). Not over what another window has drawn in
+ * the same design since: this one may only have looked at it. Then the next start opens the version of the other window */
 function writeAgain() {
   let theirs = null, plan = null;
-  try { plan = localStorage.getItem(STORE_KEY); if (!projPending) theirs = localStorage.getItem(PROJ_KEY(state.pid)); if (theirs === projText || markIn(theirs) === markIn(projText)) theirs = null; } catch (e) { theirs = null; }
+  try { plan = localStorage.getItem(STORE_KEY); if (!projPending || projPending.theirs) theirs = stored(state.pid); if (sameIn(theirs, projText)) theirs = null; } catch (e) { theirs = null; }
   if (theirs === null) autosave(snapshot(), true); else if (plan === null) try { store(() => localStorage.setItem(STORE_KEY, theirs)); } catch (e) { /* no room: it is in My designs */ }
 }
-/* Save adds a mark to the plan. It goes where the storage has the very same plan already, for the next start and in My designs, when there is room for it. Nothing else changes: another tab may have drawn on in
+/* Save adds a mark to the plan. It goes where the storage has the very same plan already, for the next start and in My designs, when there is room for it. Nothing else changes: another window may have drawn on in
  * this design or in one of its own, and in a full storage each of these places can be the only one where something is */
 function noteSave(mark) {
   const text = fullText(snapshot()), key = PROJ_KEY(state.pid), put = (k) => { const was = localStorage.getItem(k); if (was === null || markIn(was) !== mark) return false; localStorage.setItem(k, text); return true; };
-  try { put(STORE_KEY); } catch (e) { /* no room, or it cannot be read */ }
-  if (projPending) projPending.text = text; else try { if (put(key)) projText = text; } catch (e) { /* the same */ }
+  try { if (put(STORE_KEY)) planText = text; } catch (e) { /* no room, or it cannot be read */ }
+  if (projPending) projPending.text = text;
+  if (!projPending || projPending.theirs) try { if (put(key)) projText = text; } catch (e) { /* the same */ }
 }
-/* Another design takes the place of the plan on the screen, which stays in My designs, moved there if need be. When the same design is open in another tab as well and something was drawn in both, that place
- * holds the version of the other tab by now: this one gets a place of its own. Returns whether it is there. */
+/* Another design comes to the screen. The one that is there stays in My designs, moved there if need be. When there is no room for it as it is now, the plan of the next start can have an earlier version of it that
+ * My designs doesn't have: then that one is moved there, for its place is needed. Returns whether the design is there as it is now */
 function leavePlan() {
-  const there = () => localStorage.getItem(PROJ_KEY(state.pid));
   let kept = planKept();
-  try {
-    if (!kept) { kept = setAside(JSON.parse(fullText(snapshot())), Date.now()); if (kept) projPending = null; }
-    else if (hIdx > 0 && there() !== projText && markIn(there()) !== markIn(projText)) putAway(JSON.parse(fullText(snapshot())), uid(), Date.now());   // a tab that only opened it wrote the same in other words
-    projText = there();
-  } catch (e) { kept = false; }
+  if (!kept) try {
+    kept = setAside(JSON.parse(fullText(snapshot())), Date.now());
+    const next = kept ? null : localStorage.getItem(STORE_KEY);
+    if (kept) projPending = null; else if (next !== null && pidIn(next) === state.pid && onlyThere(next, state.pid)) setAside(JSON.parse(next), Date.now());
+    projText = stored(state.pid);
+  } catch (e) { /* its tab has it */ }
   storageFine();
   return kept;
 }
@@ -377,7 +448,7 @@ function markOf(text) {
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b, 33) ^ c; }
   return `${text.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
-const plain = (st) => JSON.stringify({ ...st, saves: undefined }), markIn = (text) => markOf(plain(cleanState(JSON.parse(text))));
+const plain = (st) => JSON.stringify({ ...st, saves: undefined }), markIn = (text) => markOf(plain(cleanState(JSON.parse(text)))), shortMark = (mark) => mark.split('.').slice(1).join('');   // the short one stands in `saves`
 /* the mark of a file that has none, because it was saved before there were any: its bytes give it. The program finds the same (`savesIn` in windows/main.cpp) */
 function fileMark(text) {
   let a = 2166136261, b = 5381;
@@ -389,9 +460,10 @@ const filed = new Set();   // the same for as long as the page is open, also whe
 function inFile(text, how) {
   try { const { pid } = JSON.parse(text), idx = readIndex(), mark = markIn(text); filed.add(mark); if (idx[pid]) { idx[pid][how] = mark; localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } } catch (e) { /* then one more version is kept, which does no harm */ }
 }
-/* nothing typed or drawn is lost if the tab is closed or put in the background mid-edit */
-addEventListener('pagehide', () => { try { flush(); flushProj(); } catch (e) { /* closing anyway */ } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { flush(); flushProj(); } catch (e) { /* ignore */ } } });
+/* nothing typed or drawn is lost if the page is closed or put in the background mid-edit */
+function keepAll() { try { flush(); flushProj(); keepTabs(); saveTabs(); renderTabs(); } catch (e) { /* closing anyway */ } }
+addEventListener('pagehide', keepAll);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepAll(); });
 function saveView() {
   try { localStorage.setItem(VIEW_KEY, JSON.stringify({ site: view.site, grid: view.grid, diagram: view.diagram, design: view.design, tags: view.tags, base: view.base, style: view.style, snap: view.snap, lib: view.lib, floor: view.floor, img: view.img, util: view.util, seeTrees: view.seeTrees, libTab })); } catch (e) { /* ignore */ }
 }
@@ -534,7 +606,7 @@ css.textContent = `
 .dlg .btnrow{margin-top:12px}
 .dlg .warn{background:#3A3320;border:1px solid #8A7428;color:#F5E3A3;padding:8px 10px;border-radius:3px}
 .dlg .err{background:#3D2320;border:1px solid #8E4338;color:#F6C2B9;padding:8px 10px;border-radius:3px}
-.dlg .fmt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.dlg .fmt.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.dlg .fmt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.dlg .fmt.four{grid-template-columns:repeat(4,minmax(0,1fr))}.dlg .fmt.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dlg .fmt .btn{flex-direction:column;justify-content:center;min-height:60px;text-align:center;font-size:13px}
 .dlg .fmt .btn small{font-weight:400;color:var(--muted);font-size:12px}
 .dlg .fmt .btn.gold small{color:#3D3300}
@@ -605,7 +677,7 @@ css.textContent = `
 .want .iconbtn{width:22px;height:22px}
 .want .iconbtn svg{width:13px;height:13px}
 .wedit{flex:1;min-width:0;height:28px;padding:3px 7px;border:1px solid var(--line-2);border-radius:2px;background:var(--well);color:var(--text)}
-@media (max-width:560px){.dlg .fmt,.dlg .fmt.four{grid-template-columns:1fr}.dlg .keys{grid-template-columns:1fr}}
+@media (max-width:560px){.dlg .fmt,.dlg .fmt.four,.dlg .fmt.two{grid-template-columns:1fr}.dlg .keys{grid-template-columns:1fr}}
 `;
 document.head.appendChild(css);
 
@@ -657,7 +729,8 @@ function applyView(live) {
 }
 function settleView() { if (bakeTimer) bakeView(); }
 function fitK() { const { W, H } = size(), F = fitRect(); return Math.min(W / F.w, H / F.h) * 0.96; }
-function fit() { const F = fitRect(); view.k = fitK(); view.cx = F.x + F.w / 2; view.cy = F.y + F.h / 2; applyView(); }
+function aim() { const F = fitRect(); view.k = fitK(); view.cx = F.x + F.w / 2; view.cy = F.y + F.h / 2; }   // the whole plan is in view
+function fit() { aim(); applyView(); }
 function toWorld(cx, cy) { const { W, H, L, T: Tp } = size(); return [view.cx + (cx - L - W / 2) / view.k, view.cy + (cy - Tp - H / 2) / view.k]; }
 function zoomAt(sx, sy, f, live) {
   const p = toWorld(sx, sy), { W, H, L, T: Tp } = size();
@@ -911,16 +984,21 @@ function renderBase() {
   const ns = $('navSvg'), nb = $('navBg');
   ns.setAttribute('viewBox', `${F.x - 2} ${F.y - 2} ${F.w + 4} ${F.h + 4}`);
   nb.setAttribute('x', F.x - 2); nb.setAttribute('y', F.y - 2); nb.setAttribute('width', F.w + 4); nb.setAttribute('height', F.h + 4);
-  $('tImgRow').hidden = isScott() || !state.site.img;
-  $('tFloorRow').hidden = !isScott();
-  $('tUtilRow').hidden = !isScott();
-  const t = esc(projName());
-  document.querySelector('header.top h1').innerHTML = `Verdant Studio<span>${t}</span>`;
-  document.title = `${projName()} · Verdant Studio`;
-  const pro = !isScott() && !!state.site.pro;
-  $('fSection').parentElement.hidden = pro;
-  $('bExport').querySelector('.bl').textContent = pro ? 'Export plan' : 'Export to turn in';
+  syncHead();
   $('sbScale').textContent = `1 in = ${sheetFrame().scale} ft on 11×17`;
+}
+/* the words around the plan: they depend on the design, and on whether the program offers the lab */
+function syncHead() {
+  const scott = isScott(), all = turnIn();
+  $('tImgRow').hidden = scott || !state.site.img;
+  $('tFloorRow').hidden = !scott;
+  $('tUtilRow').hidden = !scott;
+  document.querySelector('header.top h1').innerHTML = `Verdant Studio<span>${esc(projName())}</span>`;
+  document.title = `${projName()} · Verdant Studio`;
+  $('fSection').parentElement.hidden = !scott && !all;   // it is printed on the sheet of a Scott plan
+  $('bExport').querySelector('.bl').textContent = all ? 'Export to turn in' : 'Export plan';
+  $('bNew').title = `Start a new design: ${labOn ? 'the Scott lab, a professional project or your own yard' : 'a project for a client, or your own yard or garden'}`;
+  $('styleSeg').querySelector('[data-style="bw"]').title = `Black and white drafting symbols, like ${labOn ? 'the paper lab' : 'a plan drawn by hand'}`;
 }
 
 /* ------------------------------------------------------------------ rendering */
@@ -1243,14 +1321,19 @@ const SEASONS = { sp: 'spring', su: 'summer', fa: 'fall' };
 const bloomText = (sp) => (sp.bl || '').split('/').filter((x) => SEASONS[x]).map((x) => SEASONS[x]).join(', ');
 function speciesInfo(sp) {
   return `<b>${esc(sp.cn)}</b> <span style="font-family:var(--display);font-size:11px;border:1px solid #6B6F64;border-radius:2px;padding:0 4px;margin-left:4px">${esc(PLANT_CODE[sp.id])}</span><br><i>${esc(sp.bn)}</i>
-    <dl>${sp.t === 'turf' ? '' : `<dt>Mature size</dt><dd>${sp.w} ft wide × ${sp.h} ft tall</dd>`}<dt>Light</dt><dd>${sp.sun.split('/').map((s) => SUN_NAMES[s]).join(', ')}</dd><dt>Hardiness</dt><dd>${!sp.z ? '—' : sp.z === 'annual' ? 'Annual' : 'USDA zones ' + esc(sp.z)}</dd>${sp.spc ? `<dt>Spacing</dt><dd>${sp.spc < 1 ? Math.round(sp.spc * 12) + ' in.' : sp.spc + ' ft'} apart${sp.row ? `, rows ${sp.row} ft apart` : ''}</dd>` : ''}${sp.sea ? `<dt>Season</dt><dd>${sp.sea === 'cool' ? 'Cool season: spring and fall' : 'Warm season: after the last frost'}</dd>` : ''}${sp.yl ? `<dt>Yield</dt><dd>about ${sp.yl} lb per plant</dd>` : ''}${sp.pol ? `<dt>Pollinators</dt><dd>blooms in ${bloomText(sp)}</dd>` : ''}${sp.host ? `<dt>Host plant</dt><dd>${esc(sp.host)} caterpillars feed on it</dd>` : ''}</dl><p>${esc(sp.note || '')}</p>` +
+    <dl>${sp.t === 'turf' ? '' : `<dt>Mature size</dt><dd>${sp.w} ft wide × ${sp.h} ft tall</dd>`}<dt>Light</dt><dd>${sp.sun.split('/').map((s) => SUN_NAMES[s]).join(', ')}</dd><dt>Hardiness</dt><dd>${!sp.z ? '—' : sp.z === 'annual' ? 'Annual' : 'USDA zones ' + esc(sp.z)}</dd>${sp.spc ? `<dt>Spacing</dt><dd>${sp.spc < 1 ? Math.round(sp.spc * 12) + ' in.' : sp.spc + ' ft'} apart${sp.row ? `, rows ${sp.row} ft apart` : ''}</dd>` : ''}${sp.sea ? `<dt>Season</dt><dd>${sp.sea === 'cool' ? 'Cool season: spring and fall' : 'Warm season: after the last frost'}</dd>` : ''}${sp.yl ? `<dt>Yield</dt><dd>about ${sp.yl} lb per plant</dd>` : ''}${sp.pol ? `<dt>Pollinators</dt><dd>blooms in ${bloomText(sp)}</dd>` : ''}${sp.host ? `<dt>Host plant</dt><dd>${esc(sp.host)} caterpillars feed on it</dd>` : ''}</dl><p>${esc(sp.custom ? sp.note || '' : classWords(sp.note || ''))}</p>` +
     libActions(sp) + (sp.custom ? `<div class="btnrow" style="margin-top:6px"><button type="button" class="btn" data-cp-edit="${sp.id}">Edit</button><button type="button" class="btn danger" data-cp-del="${sp.id}">Delete</button></div>` : '');
 }
+/* what the selected thing can do with a plant: 'bed' takes it in, 'swap' becomes it */
+function plantInto(sp) {
+  const one = single();
+  return !one || one.locked || !spCats(one.type).includes(sp.t) ? '' : isBedType(one.type) ? 'bed' : one.sp !== sp.id ? 'swap' : '';
+}
 function libActions(sp) {
-  const one = single(), ok = one && !one.locked && spCats(one.type).includes(sp.t);
+  const can = plantInto(sp);
   let h = `<button type="button" class="btn gold" data-lib-act="plant" data-id="${sp.id}">Plant it</button>`;
-  if (ok && isBedType(one.type)) h += `<button type="button" class="btn" data-lib-act="bed" data-id="${sp.id}">Add to selected bed</button>`;
-  else if (ok && one.sp !== sp.id) h += `<button type="button" class="btn" data-lib-act="swap" data-id="${sp.id}">Swap selected for this</button>`;
+  if (can === 'bed') h += `<button type="button" class="btn" data-lib-act="bed" data-id="${sp.id}">Add to selected bed</button>`;
+  else if (can) h += `<button type="button" class="btn" data-lib-act="swap" data-id="${sp.id}">Swap selected for this</button>`;
   return `<div class="btnrow" style="margin-top:6px">${h}</div>`;
 }
 function renderLibControls() {
@@ -1367,6 +1450,7 @@ document.addEventListener('pointermove', (e) => {
   ghostEl.classList.toggle('over', over);
   if (over) trackCursor(toWorld(e.clientX, e.clientY));
 });
+function dropLibDrag() { libDrag = null; ghostEl.classList.remove('show', 'over'); }   // another design comes
 function endLibDrag(e, cancel) {
   const d = libDrag;
   if (!d || e.pointerId !== d.pid) return;
@@ -1400,7 +1484,8 @@ $('libInfo').addEventListener('click', (e) => {
   if (act) {
     const sp = PLANT_BY_ID[act.dataset.id], one = single();
     if (act.dataset.libAct === 'plant') pickPlant(sp.id);
-    if (act.dataset.libAct !== 'plant' && one) { libSp = sp.id; if (tool !== 'select') setTool('select'); (act.dataset.libAct === 'bed' ? addToBed : swapPlant)(one, sp); renderLib(); }
+    else if (plantInto(sp) !== act.dataset.libAct) renderLibInfo();
+    else { libSp = sp.id; if (tool !== 'select') setTool('select'); (act.dataset.libAct === 'bed' ? addToBed : swapPlant)(one, sp); renderLib(); }
     return;
   }
   const ed = e.target.closest('[data-cp-edit]'), del = e.target.closest('[data-cp-del]');
@@ -1454,7 +1539,7 @@ const ALIGN_ICO = {
 const ALIGN_NAMES = { left: 'Align left edges', hcenter: 'Align centers', right: 'Align right edges', top: 'Align top edges', vmiddle: 'Align middles', bottom: 'Align bottom edges', disth: 'Distribute across', distv: 'Distribute down' };
 function speciesCard(sp) {
   return `<div class="spcard"><span class="thumb">${plantThumb(sp)}</span><div><b>${esc(sp.cn)}</b><i>${esc(sp.bn)}</i>
-    <small>${sp.t === 'turf' ? 'Lawn grass' : `Mature ${sp.w}′ W × ${sp.h}′ H`} · ${sp.sun.split('/').map((s) => SUN_NAMES[s]).join(', ')} · ${sp.z === 'annual' ? 'Annual' : 'Zones ' + esc(sp.z)}</small><small>${esc(sp.note)}</small></div></div>`;
+    <small>${sp.t === 'turf' ? 'Lawn grass' : `Mature ${sp.w}′ W × ${sp.h}′ H`} · ${sp.sun.split('/').map((s) => SUN_NAMES[s]).join(', ')} · ${sp.z === 'annual' ? 'Annual' : 'Zones ' + esc(sp.z)}</small><small>${esc(sp.custom ? sp.note : classWords(sp.note))}</small></div></div>`;
 }
 /* No panel is drawn anew under a click. What was typed is taken over as soon as the pointer goes down somewhere else; a panel drawn at that moment takes away the button or field that is being clicked, so the click is lost, and the digits typed next pick tools. The same goes for the Tab key.
  * So the drawing waits until the click is over, and the cursor stays in the field it went to. The drawing of a panel with buttons or fields starts with: if (waits(box, draw)) return; */
@@ -1544,7 +1629,7 @@ function renderProps() {
   if (T[it.type].garden) {
     if (it.type === 'marker') h += fld('Station number', numIn('num', it.num || 1, 1, 99, 1, 'Station number'));
     if (it.type === 'gpumpkin') h += `<label class="check" style="margin-bottom:6px"><input type="checkbox" data-f="gcover" ${it.cover ? 'checked' : ''}${dis}> Shade tent over the fruit</label>`;
-    h += `<p class="muted" style="margin-bottom:8px">${esc(GARDEN_T[it.type].tip)}${it.type === 'gpumpkin' ? ` This patch is ${Math.round(it.w * it.h).toLocaleString('en-US')} sq ft.` : ''}</p>`;
+    h += `<p class="muted" style="margin-bottom:8px">${esc(classWords(GARDEN_T[it.type].tip))}${it.type === 'gpumpkin' ? ` This patch is ${Math.round(it.w * it.h).toLocaleString('en-US')} sq ft.` : ''}</p>`;
   }
   if (it.type === 'trellis') {
     const tc = trellisCounts(it), T0 = TRELLIS[trellisStyle(it)];
@@ -1713,13 +1798,30 @@ function copySel(cut) {
   const items = selItems();
   if (!items.length) return;
   const all = withLoads(items).filter((i, k) => !cut || k < items.length || !T[i.type].tree);   // a cut leaves the trees in a bed standing
-  clip = clone(all); clipN = items.length; pasteN = 0;
+  clip = clone(all); clipN = items.length; pasted.clear(); clipFrom = state.pid; clipLot = JSON.stringify(lotPoly());
+  const ids = JSON.stringify(clip); clipOwn = clone((state.customPlants || []).filter((c) => ids.includes(`"${c.id}"`)));
   if (cut) removeSel(); else toast(items.length === 1 && all.length > 1 ? 'Bed copied with everything planted in it' : `Copied ${all.length} item${all.length > 1 ? 's' : ''}`);
 }
 function paste() {
   if (!clip.length) { toast('Nothing to paste'); return; }
-  pasteN++;
-  const copies = cloneItems(clip, 2 * pasteN, 2 * pasteN);
+  const home = state.pid === clipFrom, n0 = pasted.get(state.pid) || (home ? 1 : 0); let dx = 2 * n0, dy = 2 * n0;
+  pasted.set(state.pid, n0 + 1);
+  let from = clip;
+  if (!home) {   // on the same lot it keeps its place, on another one it comes to the middle of what is in view
+    if (JSON.stringify(lotPoly()) !== clipLot) { const b = clip.map(bbox), mid = (lo, hi) => (Math.min(...b.map((q) => q[lo])) + Math.max(...b.map((q) => q[hi]))) / 2; dx += Math.round(view.cx - mid('x1', 'x2')); dy += Math.round(view.cy - mid('y1', 'y2')); }
+    /* plants of one's own that this design does not know come along. Where another plant has the number here (a copy of the design in which it got another name), it gets a new one */
+    const own = state.customPlants || [], more = []; let text = JSON.stringify(clip);
+    for (const c of clipOwn) {
+      const has = own.find((q) => q.id === c.id), bare = (q) => JSON.stringify({ ...q, id: 0 });
+      if (has && has.cn === c.cn) continue;
+      const twin = own.find((q) => bare(q) === bare(c)), id = twin ? twin.id : has ? 'u' + uid() : c.id;
+      if (!twin) more.push({ ...c, id });
+      if (id !== c.id) text = text.split(`"${c.id}"`).join(`"${id}"`);
+    }
+    from = JSON.parse(text);
+    if (more.length) { state.customPlants = own.concat(clone(more)); registerCustom(state.customPlants); renderLib(); }
+  }
+  const copies = cloneItems(from, dx, dy);
   addCopies(copies, clip.map((c) => byId(c.id)));
   sel = copies.slice(0, clipN).map((c) => c.id);
   renderProps(); renderPlan(); commit('Paste');
@@ -1973,12 +2075,20 @@ function recover(err) {
   try { svg.classList.remove('panning'); bakeView(); renderPlan(); } catch (e) { /* the next edit redraws */ }
   if (crashes <= 3) { console.warn('Verdant Studio recovered from an error:', err); toast('That step hit a problem, so it was skipped. Your design is safe: try again, or use Undo.'); }
 }
+/* another design comes while something is being dragged: it stays where it has got to */
+function dropDrag() {
+  const d = drag;
+  drag = null; pinch = null; marquee = null; snapMark = null; snapGuide = []; svg.classList.remove('panning');
+  if (!d || !(d.moved || d.copied)) return;
+  if (d.mode === 'lot') { syncLotSize(); commit('Edit property line'); } else if (d.mode === 'move' || d.mode === 'handle') commit(d.label);
+}
 addEventListener('error', (e) => { if (e.error) recover(e.error); });
 addEventListener('unhandledrejection', (e) => recover(e.reason));
 svg.addEventListener('pointerdown', (e) => {
   closeMenus();
   const at = document.activeElement;
-  if (at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) at.blur();   // takes over what is typed there while the thing it belongs to is still selected
+  if (at && at !== document.body) at.blur();   // a field takes over what is typed there while the thing it belongs to is still selected; and on a button Space would press that, on a tab Delete would close a design
+  if (!document.hasFocus()) window.focus();    // in a frame (Blackboard) the keys would still go to the page around it
   if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
   try { svg.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   pointers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -2151,25 +2261,25 @@ function menuButtons(items) {
   return items.filter((m) => !m.not || !m.not()).map((m) => {
     if (m === '-') return '<hr>';
     const en = m.en ? m.en() : true, ck = m.ck ? m.ck() : null;
-    return `<button type="button" role="${ck === null ? 'menuitem' : 'menuitemcheckbox'}" data-m="${esc(m.id)}"${ck === null ? '' : ` aria-checked="${ck}"`}${en ? '' : ' disabled'}>${esc(m.l)}${m.k ? `<kbd>${m.k}</kbd>` : ''}</button>`;
+    return `<button type="button" role="${ck === null ? 'menuitem' : 'menuitemcheckbox'}" data-m="${esc(m.id)}"${ck === null ? '' : ` aria-checked="${ck}"`}${en ? '' : ' disabled'}>${esc(typeof m.l === 'function' ? m.l() : m.l)}${m.k ? `<kbd>${m.k}</kbd>` : ''}</button>`;
   }).join('');
 }
 const hasSel = () => sel.length > 0;
 const MI = {};
 function mi(id, l, act, opts) { MI[id] = Object.assign({ id, l, act }, opts || {}); return MI[id]; }
 const MENUS = [
-  ['File', [mi('new', 'New design…', () => showNew(), { k: 'Ctrl+Alt+N' }), mi('mine', 'My designs…', () => showMine()), mi('open', 'Open design file…', () => showOpen(), { k: 'Ctrl+O' }), mi('save', 'Save design file', () => saveDesign(), { k: 'Ctrl+S' }), '-',
+  ['File', [mi('new', 'New design…', () => showNew(), { k: 'Ctrl+Alt+N' }), mi('mine', 'My designs…', () => showMine()), mi('open', 'Open design file…', () => showOpen(), { k: 'Ctrl+O' }), mi('save', 'Save design file', () => saveDesign(), { k: 'Ctrl+S' }), mi('closetab', 'Close this tab', () => closeTab(tabOf(state.pid)), { k: inWindow ? 'Ctrl+W' : 'Ctrl+Alt+W', not: () => tabs.length < 2 }), '-',
     mi('site', 'Lot and project settings…', () => showSiteSettings(), { en: () => !isScott() }), mi('lotshape', 'Change the lot shape…', () => showProject({ edit: true }), { en: () => !isScott() }), mi('lotedit', 'Edit property line shape', () => editLot(), { en: () => !isScott() }), mi('img', 'Import trace image…', () => pickImage(), { en: () => !isScott() }), '-',
-    mi('export', 'Export to turn in…', () => $('bExport').click(), { k: 'Ctrl+E' }), mi('cost', 'Cost estimate and proposal…', () => { showTab('pCost'); const c = $('pCost'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); }), mi('clear', 'Start over (clear this plan)…', () => $('bClear').click())]],
+    mi('export', () => (turnIn() ? 'Export to turn in…' : 'Export plan…'), () => $('bExport').click(), { k: 'Ctrl+E' }), mi('cost', 'Cost estimate and proposal…', () => { showTab('pCost'); const c = $('pCost'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); }), mi('clear', 'Start over (clear this plan)…', () => $('bClear').click()), '-', mi('settings', 'Settings…', () => showSettings())]],
   ['Edit', [mi('undo', 'Undo', undo, { k: 'Ctrl+Z', en: () => hIdx > 0 }), mi('redo', 'Redo', redo, { k: 'Ctrl+Y', en: () => hIdx < hist.length - 1 }), '-',
     mi('cut', 'Cut', () => copySel(true), { k: 'Ctrl+X', en: hasSel }), mi('copy', 'Copy', () => copySel(false), { k: 'Ctrl+C', en: hasSel }), mi('paste', 'Paste', paste, { k: 'Ctrl+V', en: () => clip.length > 0 }),
     mi('dup', 'Duplicate', duplicate, { k: 'Ctrl+D', en: hasSel }), mi('del', 'Delete', removeSel, { k: 'Del', en: hasSel }), '-',
     mi('all', 'Select all', selectAll, { k: 'Ctrl+A' }), mi('none', 'Deselect', () => select(null), { k: 'Esc', en: hasSel })]],
   ['View', [mi('zin', 'Zoom in', () => zoomCenter(1.3), { k: 'Ctrl +' }), mi('zout', 'Zoom out', () => zoomCenter(1 / 1.3), { k: 'Ctrl −' }), mi('zfit', 'Fit plan', fit, { k: 'Ctrl+0' }), mi('z100', 'Actual print size', zoomActual, { k: 'Ctrl+1' }), '-',
     mi('srender', 'Rendered plan', () => setStyle('render'), { ck: () => view.style === 'render' }), mi('scolor', 'Color line drafting', () => setStyle('color'), { ck: () => view.style === 'color' }), mi('sbw', 'Black & white drafting', () => setStyle('bw'), { ck: () => view.style === 'bw' }), '-',
-    mi('vgrid', '10 ft grid', () => toggleView('tGrid'), { ck: () => view.grid }), mi('vsite', 'Notes & labels', () => toggleView('tSite'), { ck: () => view.site }), mi('vutil', 'Utility lines', () => toggleView('tUtil'), { ck: () => view.util, en: isScott }), mi('vtags', 'Plant tags', () => toggleView('tTypes'), { ck: () => view.tags }), mi('vdiag', 'Functional diagram', () => toggleView('tDiagram'), { ck: () => view.diagram }),
+    mi('vgrid', '10 ft grid', () => toggleView('tGrid'), { ck: () => view.grid }), mi('vsite', 'Notes & labels', () => toggleView('tSite'), { ck: () => view.site }), mi('vutil', 'Utility lines', () => toggleView('tUtil'), { ck: () => view.util, en: isScott, not: () => !labOn && !isScott() }), mi('vtags', 'Plant tags', () => toggleView('tTypes'), { ck: () => view.tags }), mi('vdiag', 'Functional diagram', () => toggleView('tDiagram'), { ck: () => view.diagram }),
     mi('vnight', 'Night view (landscape lighting)', () => setViewMode('night', !view.night), { ck: () => view.night }), mi('vsun', 'Sun and shade study', () => { setViewMode('sun', !view.sun); if (view.sun) showControl('vmSun'); }, { ck: () => view.sun }), mi('vseason', 'Seasons and plant growth…', () => showControl('vmSeason')), mi('vba', 'Before and after…', () => showCompare(), { not: isScott }),
-    mi('vfloor', 'House floor plan detail', () => toggleView('tFloor'), { ck: () => view.floor, en: isScott }),
+    mi('vfloor', 'House floor plan detail', () => toggleView('tFloor'), { ck: () => view.floor, en: isScott, not: () => !labOn && !isScott() }),
     mi('vsnap', 'Snap', () => { $('optSnap').checked = !view.snap; $('optSnap').dispatchEvent(new Event('change')); }, { ck: () => view.snap }), mi('vlib', 'Plant library', () => toggleLib(), { ck: () => view.lib })]],
   ['Arrange', [mi('front', 'Bring to front', () => reorder(2), { k: 'Ctrl+Shift+]', en: hasSel }), mi('fwd', 'Bring forward', () => reorder(1), { k: 'Ctrl+]', en: hasSel }),
     mi('bwd', 'Send backward', () => reorder(-1), { k: 'Ctrl+[', en: hasSel }), mi('back', 'Send to back', () => reorder(-2), { k: 'Ctrl+Shift+[', en: hasSel }), '-',
@@ -2195,14 +2305,26 @@ function openMenu(i) {
   if (r.right > innerWidth) m.style.left = (innerWidth - r.right - 4) + 'px';
 }
 function closeMenus() {
+  const back = keyed && ctx.contains(document.activeElement) && ctx.from;   // the button that had the keyboard when the menu was opened with it (tabs.js)
   document.querySelectorAll('.menu.open').forEach((m) => { m.classList.remove('open'); m.style.left = ''; });
   document.querySelectorAll('[data-menu]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
-  ctx.classList.remove('open');
+  ctx.classList.remove('open', 'marks');
+  $('docMore').setAttribute('aria-expanded', 'false');
+  if (back) back.focus({ preventScroll: true });
+}
+/* a menu at a place on the screen. list: a list of which one is ticked, and x is where its right edge goes. name: what a screen reader calls it */
+function openCtx(items, x, y, { list, name } = {}) {
+  closeMenus();
+  ctx.innerHTML = menuButtons(items); ctx.classList.toggle('marks', !!list); ctx.classList.add('open'); ctx.setAttribute('aria-label', name || 'Item menu'); ctx.dataset.of = ''; ctx.from = null;
+  ctx.style.left = ctx.style.top = '0';
+  const r = ctx.getBoundingClientRect();
+  ctx.style.left = Math.max(4, Math.min(list ? x - r.width : x, innerWidth - r.width - 4)) + 'px';
+  ctx.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px';
 }
 const CTX_EXTRA = {};
 document.addEventListener('click', (e) => {
   const b = e.target.closest('.menu [data-m], .ctx [data-m]');
-  if (b) { const m = MI[b.dataset.m] || CTX_EXTRA[b.dataset.m]; closeMenus(); if (m) m.act(); return; }
+  if (b) { const m = MI[b.dataset.m], x = !m && CTX_EXTRA[b.dataset.m]; closeMenus(); if (m) m.act(); else if (x) x.act(!e.detail); return; }   // the ones that are made for one place learn whether it was the keyboard
   if (!e.target.closest('.menubar') && !e.target.closest('.ctx')) closeMenus();
 });
 svg.addEventListener('contextmenu', (e) => {
@@ -2226,11 +2348,7 @@ svg.addEventListener('contextmenu', (e) => {
   } else {
     items = [MI.paste, MI.all, '-', MI.zfit, MI.z100];
   }
-  ctx.innerHTML = menuButtons(items);
-  ctx.classList.add('open');
-  const r = ctx.getBoundingClientRect();
-  ctx.style.left = Math.min(e.clientX, innerWidth - r.width - 4) + 'px';
-  ctx.style.top = Math.min(e.clientY, innerHeight - r.height - 4) + 'px';
+  openCtx(items, e.clientX, e.clientY);
 });
 
 /* ------------------------------------------------------------------ keyboard */
@@ -2254,6 +2372,10 @@ document.addEventListener('keydown', (e) => {
   if (mod && e.altKey && k === 'n') { e.preventDefault(); if (!e.repeat) showNew(); return; }
   if (mod && k === 'o') { e.preventDefault(); if (!e.repeat) showOpen(); return; }
   if (mod && k === 'e') { e.preventDefault(); if (!e.repeat) $('bExport').click(); return; }
+  /* the tabs. In a browser Ctrl+Tab and Ctrl+W belong to the browser's own ones, the Windows program has only these */
+  if (mod && k === 'w' && (e.altKey || inWindow)) { e.preventDefault(); if (!e.repeat) closeTab(tabOf(state.pid)); return; }
+  const step = e.altKey && /^Page(Down|Up)$/.test(e.key) ? (e.key === 'PageDown' ? 1 : -1) : inWindow && e.ctrlKey && e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0;
+  if (step) { e.preventDefault(); stepTab(step); return; }
   if (typing && !(nothing && mod && (k === 'z' || k === 'y'))) return;
   if (e.key === ' ' && !(e.target.closest && e.target.closest('button,a,summary,label'))) {
     e.preventDefault();
@@ -2574,9 +2696,10 @@ const UNLOCK = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="1
 function renderObjects() {
   $('objBadge').textContent = state.items.length || '';
   if (!tabOpen('pObjects') || waits($('objList'), renderObjects)) return;
+  const icons = {}, icon = (it) => { const k = `${it.type} ${it.sp || ''}`; return icons[k] || (icons[k] = iconSVG(it.type, view.style, it.sp)); };   // a plan has two hundred things, but only a few kinds
   const rowHtml = (it) => `<div class="obj" data-obj="${esc(it.id)}" aria-selected="${sel.includes(it.id)}" role="option" tabindex="0" title="Drag up or down to restack. Alt+arrow keys also move it.">
     <span class="grip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg></span>
-    <span class="chip">${iconSVG(it.type, view.style, it.sp)}</span><span class="on">${esc(nameOf(it))}${it.gone ? ' <small>before only</small>' : ''}</span>
+    <span class="chip">${icon(it)}</span><span class="on">${esc(nameOf(it))}${it.gone ? ' <small>before only</small>' : ''}</span>
     <button type="button" class="ob${it.locked ? ' on1' : ''}" data-olock="${esc(it.id)}" aria-label="${it.locked ? 'Unlock' : 'Lock'}">${it.locked ? LOCK : UNLOCK}</button>
     <button type="button" class="ob" data-ohide="${esc(it.id)}" aria-label="${it.hidden ? 'Show' : 'Hide'}">${it.hidden ? EYE_OFF : EYE}</button></div>`;
   const dia = sortedItems('diagram').reverse(), des = sortedItems('design').reverse();
@@ -2786,7 +2909,7 @@ dlg.addEventListener('cancel', (e) => {
   e.preventDefault(); dlgAsked = Date.now(); toast('Press Esc again to close this window. What you entered will be lost.', true);
 });
 /* a preview is as heavy as the plan and its parts have the plan's ids: it goes when its dialog is closed */
-dlg.addEventListener('close', () => { if (dlg.open) return; dlg.querySelectorAll('.pjsheet').forEach((e) => { e.innerHTML = ''; }); if (dlg.contains($('toast'))) { if ($('toast').dataset.win) $('toast').classList.remove('show'); toastHome(); } });
+dlg.addEventListener('close', () => { if (dlg.open) return; if (!keyed && $('docbar').contains(document.activeElement)) document.activeElement.blur(); dlg.querySelectorAll('.pjsheet').forEach((e) => { e.innerHTML = ''; }); if (dlg.contains($('toast'))) { if ($('toast').dataset.win) $('toast').classList.remove('show'); toastHome(); } });
 /* the first click into a number, or into the plant search, marks what is there, so typing replaces it; the next click sets the cursor. A drag over the digits marks those */
 let pressed = {}, cursorIn = null, took = 0;
 document.addEventListener('pointerdown', (e) => { pressed = { on: document.activeElement, x: e.clientX, y: e.clientY }; }, true);
@@ -2797,9 +2920,9 @@ document.addEventListener('click', (e) => {
     if (t !== cursorIn && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 4) { t.select(); if (t === pressed.on) setTimeout(() => { if (document.activeElement === t) t.select(); }); }   // reached with Tab before: there the browser sets its cursor only after the click
     cursorIn = t;
   }
-  /* the second click of a double click would undo the first: close the window that New has just opened, skip a step of the setup, untick a layout, close a menu */
+  /* the second click of a double click would undo the first: close the window that New has just opened, skip a step of the setup, untick a layout, close a menu or one more tab */
   const more = e.detail === 2 || (e.detail > 2 && e.timeStamp - took < 600);   // and the third, but not every click of someone who clicks on quickly
-  if (more && (t === dlg || t.closest('#pjNext,#bSave,[data-cost="csv"],.tile,[data-menu]'))) { e.stopPropagation(); e.preventDefault(); } else took = e.timeStamp;
+  if (more && (t === dlg || t.closest('#pjNext,#bSave,[data-cost="csv"],.tile,[data-menu],.docbar'))) { e.stopPropagation(); e.preventDefault(); } else took = e.timeStamp;
 }, true);
 let toastTimer;
 /* a message has to be inside a window that covers the app, or the window covers the message */
@@ -2818,7 +2941,7 @@ function showKeys() {
     ['Lawn', 'L, N to draw'], ['Patio / paving', 'P, O to draw'], ['Deck · walk · fence', 'K · W · F'], ['Veg garden · wood · bird bath', 'G · S · Y'], ['Bubble · arrow', 'U · A'],
     ['Undo / redo', 'Ctrl+Z / Ctrl+Y'], ['Cut / copy / paste', 'Ctrl+X / C / V'], ['Duplicate', 'Ctrl+D or Alt-drag'], ['Select all', 'Ctrl+A'], ['Lock', 'Ctrl+L'], ['Group / ungroup', 'Ctrl+G / Ctrl+Shift+G'],
     ['Forward / backward', 'Ctrl+] / Ctrl+['], ['To front / to back', 'Ctrl+Shift+] / ['], ['Restack', 'drag rows in the Layers tab'], ['Nudge', 'Arrows (Shift 5 ft, Alt 0.1 ft)'], ['Constrain drag', 'Shift while dragging'], ['Finish a line or shape', 'Enter or double-click'],
-    ['Zoom', 'Wheel, Ctrl + / −'], ['Fit / print size', 'Ctrl+0 / Ctrl+1'], ['Save / open / export', 'Ctrl+S / O / E']];
+    ['Zoom', 'Wheel, Ctrl + / −'], ['Fit / print size', 'Ctrl+0 / Ctrl+1'], ['Save / open / export', 'Ctrl+S / O / E'], ['Next / previous tab', `${inWindow ? 'Ctrl+Tab or ' : ''}Alt+Page Down / Page Up`], ['Close a tab', inWindow ? 'Ctrl+W' : 'Ctrl+Alt+W']];
   openDialog(`<h3>Keyboard shortcuts</h3><div class="keys">${rows.map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`).join('')}</div><div class="btnrow"><button type="button" class="btn" data-close autofocus>Close</button></div>`);
 }
 function showBrief() {
@@ -2826,7 +2949,7 @@ function showBrief() {
     const st = state.site;
     openDialog(`<h3>${esc(projName())}</h3><table><tr><td><b>Client</b></td><td>${esc(st.client || '—')}</td></tr><tr><td><b>Lot</b></td><td>${st.lotPts ? `${lotPoly().length}-sided` : `${n(st.w)} × ${n(st.h)} ft`} (${Math.round(polyArea(lotPoly())).toLocaleString('en-US')} sq ft)</td></tr>
       <tr><td><b>Street side</b></td><td>${STREETS[st.street]}</td></tr><tr><td><b>North points</b></td><td>${northWords(toNorthDeg(st.north))}</td></tr></table>
-      <div class="btnrow"><button type="button" class="btn" id="bBriefEdit">Change settings…</button><button type="button" class="btn" data-close autofocus>Close</button></div>`);
+      <div class="btnrow"><button type="button" class="btn" id="bBriefEdit">Lot and project settings…</button><button type="button" class="btn" data-close autofocus>Close</button></div>`);
     $('bBriefEdit').addEventListener('click', showSiteSettings);
     return;
   }
@@ -2838,7 +2961,8 @@ function showBrief() {
     <div class="btnrow"><button type="button" class="btn" data-close autofocus>Close</button></div>`);
 }
 function showAbout() {
-  openDialog(`<h3>Verdant Studio</h3><p>Landscape design software for AGPS 1024 Principles of Plant Science, Arkansas Tech University. Design the Scott family's yard on the real base plan at true scale, then export an 11×17 design plan to turn in.</p>
+  openDialog(`<h3>Verdant Studio</h3><p>${labOn ? "Landscape design software for AGPS 1024 Principles of Plant Science, Arkansas Tech University. Design the Scott family's yard on the real base plan at true scale, then export an 11×17 design plan to turn in."
+    : 'Landscape design software for professionals and home gardeners. Draw any yard at true scale, choose the plants from the library, then export an 11×17 plan or a proposal for your client.'}</p>
     <p>Developed by Gergely Motolai.</p>
     <p class="muted">${PLANTS.length} plants in the library, chosen for central Arkansas. ${planKept() ? `Your work saves in this ${BROWSER} automatically; use Save to keep a file.` : `This ${BROWSER} could not keep your design: use Save to keep a file.`}</p><div id="aboutWin"></div><div class="btnrow"><button type="button" class="btn" data-close autofocus>Close</button></div>`);
   if (inWindow) inWindow.about().then((t) => { const el = $('aboutWin'); if (el) el.innerHTML = `<details class="muted" style="margin-bottom:10px"><summary>Version and licenses of the Windows program</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;font-size:11px">${esc(t)}</pre></details>`; }).catch(() => {});
@@ -2851,8 +2975,6 @@ function slug() {
   if (isScott()) return 'scott-design' + (who ? '-' + who : '');
   return (cut(titleInfo().project) || 'landscape-design') + (who && !state.site.pro ? '-' + who : '');
 }
-/* The Windows program (windows/) shows this same page in a window of its own. There a file goes through its Save window, and the texts don't speak of a browser */
-const inWindow = window.verdantWindow || null, BROWSER = inWindow ? 'program' : 'browser', NOT_SAVED = inWindow ? 'The file could not be saved.' : "This page can't save the file here.";
 let dlCap;
 async function downloadsCap() {
   if (dlCap !== undefined) return dlCap;
@@ -2860,8 +2982,10 @@ async function downloadsCap() {
   try { if (window.claude && window.claude.use) dlCap = (await window.claude.use('downloads')) || null; } catch (e) { dlCap = null; }
   return dlCap;
 }
-async function saveBlob(filename, blob) {
-  if (inWindow) { try { return await inWindow.save(filename, blob, state.pid); } catch (e) { return 'fallback'; } }
+/* Making a file takes a moment, and so does its Save window. It is about the design that was on the screen when it was asked for: another one can be there by then */
+const fileOf = () => ({ pid: state.pid, name: slug(), title: projName(), by: state.meta.name || '', text: designJSON(), lab: turnIn() });
+async function saveBlob(filename, blob, pid = state.pid) {
+  if (inWindow) { try { return await inWindow.save(filename, blob, pid); } catch (e) { return 'fallback'; } }
   const dl = await downloadsCap();
   if (dl) {
     try { await dl.save({ filename, data: blob }); return 'saved'; } catch (e) { return e && e.code === 'declined' ? 'declined' : 'fallback'; }
@@ -2881,24 +3005,29 @@ const designJSON = () => JSON.stringify({ version: 0, pid: 0, saves: saves || un
 /* the names of the designs that are in no file as they are now, and not in `safe` either. The Windows program asks for them before it closes on a computer that throws everything away at sign-out, or that
  * has no room left on its disk (safe: what it could still write there). A version that keepOther put aside (`of`) is in a file, and in the Scott plan of a new start there is nothing yet */
 if (inWindow) inWindow.loose = (safe) => {
-  const mark = (text) => { try { return markIn(text); } catch (e) { return ''; } }, idx = readIndex(), own = state.pid;
-  idx[own] = { ...idx[own], of: undefined, name: projName(), kind: isScott() ? 'scott' : 'custom', n: state.items.length, t: Date.now() };   // as it is on the screen: in a full storage My designs can have it as it was before, or not at all
-  const names = Object.entries(idx).sort((a, b) => b[1].t - a[1].t).filter(([id, r]) => {
-    if (r.of || (r.kind === 'scott' && !r.n)) return false;
-    const m = mark(id === own ? designJSON() : localStorage.getItem(PROJ_KEY(id)));
+  const mark = (text) => { try { return markIn(text); } catch (e) { return ''; } }, idx = readIndex(), open = {};
+  for (const t of tabs) if (t.held || t.pid === state.pid) {   // as it is on the screen or behind its tab: in a full storage My designs can have it as it was before, or not at all
+    const st = t.held ? t.held.state : state;
+    open[t.pid] = tabText(t); idx[t.pid] = { ...idx[t.pid], of: undefined, name: projNameOf(st), kind: planKind(st), n: st.items.length, t: t.held ? (idx[t.pid] || {}).t || 0 : Date.now() };
+  }
+  const list = Object.entries(idx).sort((a, b) => b[1].t - a[1].t), all = list.map(([, r]) => r), names = list.filter(([id, r]) => {
+    const text = open[id] || stored(id);
+    if (r.of || (!r.n && (r.kind === 'scott' || emptyText(text)))) return false;
+    const m = mark(text);
     return m && !filed.has(m) && ![r.saved, r.file, mark(safe[PROJ_KEY(id)])].includes(m);   // what cannot be read cannot be saved either
-  }).map(([, r]) => `“${r.name}”`);
+  }).map(([, r]) => `“${[owner(r, all), r.name].filter(Boolean).join(' · ')}”`);
   return names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
 };
-/* is the plan on the screen in here or in a file as it is now, or nothing in it yet? In a full storage there can be no room for it as the plan of the next start, but it is in My designs, or it would only be
- * written in other words, or somebody only looked at a file. My designs does not count when the next start would open an older version of this design: that one would take its place there */
-if (inWindow) inWindow.kept = () => {
-  const now = markIn(designJSON()), is = (text) => { try { return markIn(text) === now; } catch (e) { return false; } }, next = localStorage.getItem(STORE_KEY);
-  return (isScott() && !state.items.length) || filed.has(now) || is(next) || (pidIn(next) !== state.pid && !!readIndex()[state.pid] && is(localStorage.getItem(PROJ_KEY(state.pid))));
-};
-function jsonFallback(note) {
-  openDialog(`<h3>Copy your design file</h3><p>${note || (inWindow ? 'The file could not be saved.' : "Your browser didn't let this page save a file.")} Copy the text below into a new file named <b>${esc(slug())}.json</b>. To reopen it, use Open and paste it back in.</p>
-    <textarea id="jsonOut" readonly aria-label="Design file text">${esc(designJSON())}</textarea>
+/* is the plan on the screen in here or in a file as it is now, or nothing in it yet? And the tabs with a design that is kept nowhere as it is now */
+if (inWindow) Object.assign(inWindow, {
+  kept() { leaveField(); return untouched(state) || planThere(); },
+  adrift() { keepTabs(); return tabs.filter((t) => t.held && lostWith(t.held)); },
+  /* the design that is kept nowhere comes to the screen, or nobody would know which one to save */
+  show(t) { if (dlg.open) closeDialog(); if (baOpen()) baClose(); goTab(t); },
+});
+function jsonFallback(note, text = designJSON(), name = slug()) {
+  openDialog(`<h3>Copy your design file</h3><p>${note || (inWindow ? 'The file could not be saved.' : "Your browser didn't let this page save a file.")} Copy the text below into a new file named <b>${esc(name)}.json</b>. To reopen it, use Open and paste it back in.</p>
+    <textarea id="jsonOut" readonly aria-label="Design file text">${esc(text)}</textarea>
     <div class="btnrow"><button type="button" class="btn gold" id="bCopy">Copy</button><button type="button" class="btn" data-close>Close</button></div>`);
   $('bCopy').addEventListener('click', () => copyText($('jsonOut')));
 }
@@ -2909,15 +3038,17 @@ async function copyText(ta) {
 }
 async function saveDesign() {
   flush();
+  const t = tabOf(state.pid), name = slug();
   try {   // the same plan as the last time: the same file. It is noted before the file goes out: until the answer comes, the page can crash or have another plan on the screen. One that is in no file does no harm
     const plan = markIn(designJSON()), mark = plan.split('.').slice(1).join('');
     if (saves.split(' ').pop() !== mark) { saves = [...saves.split(' '), mark].slice(-300).join(' ').trim(); noteSave(plan); }
   } catch (e) { /* whatever goes wrong with that: the file goes out. In a full storage it is all there is */ }
-  const text = designJSON(), r = await saveBlob(slug() + '.json', new Blob([text], { type: 'application/json' }));
-  if (r === 'saved') { inFile(text, 'saved'); toast('Design file saved'); } else if (r === 'declined') toast('Save canceled'); else jsonFallback(r === 'framed' ? FRAMED_NOTE : undefined);
+  const text = designJSON(), r = await saveBlob(name + '.json', new Blob([text], { type: 'application/json' }), t.pid);
+  if (r === 'saved') { inFile(text, 'saved'); t.file = ''; renderTabs(); toast(t.pid === state.pid ? 'Design file saved' : `Design file of “${tabLabel(t)}” saved`); } else if (r === 'declined') toast('Save canceled'); else jsonFallback(r === 'framed' ? framedNote() : undefined, text, name);
+  return r;
 }
-const FRAMED_NOTE = "If the download didn't start, the page you opened this from (like Blackboard) may be blocking it. Download the HTML file and open it from your computer or USB drive, or use this instead.";
-$('bSave').addEventListener('click', saveDesign);
+const framedNote = () => `If the download didn't start, the page you opened this from${labOn ? ' (like Blackboard)' : ''} may be blocking it. Download the HTML file and open it from your computer or USB drive, or use this instead.`;
+$('bSave').addEventListener('click', () => saveDesign());
 /* A file has the pid of the design it was saved from. When this browser holds that design in another version, that one gets a place of its own in My designs, or the file would be saved over it. Not when
  * it came out of a file and nothing was changed since. Of the versions that were saved to a file the last five are kept: nobody can tell whether a file got to where it was meant to go, but one yard that
  * goes to and fro between two computers must not fill the list, and in a full storage all of them but the last give way (store). Returns whether that version is in My designs. */
@@ -2930,17 +3061,22 @@ function keepOther(st) {
     if (!st.meta.date) was.meta.date = '';   // a start puts in the date where there is none
     const mark = markOf(plain(was)), old = Object.keys(idx).filter((k) => idx[k].of === st.pid).sort((a, b) => idx[a].t - idx[b].t);
     if (entry.file === mark) return false;
-    if (!was.items.length) { was.items = st.items; was.wants.forEach((w, i) => { w.d = !!(st.wants[i] && st.wants[i].d); }); }   // an emptied plan is worth keeping only for its lot, wishes, plants or prices
-    if (plain(was) === plain(st)) return false;
+    if (likeIt(was, st)) return false;
     if (entry.saved === mark) { const id = old.length < 5 ? uid() : old[0]; putAway(raw, id, entry.t, st.pid); inFile(JSON.stringify(raw), 'saved'); } else putAway(raw, uid(), entry.t);
     return true;
-  } catch (e) { st.pid = st.pid.length < 36 ? st.pid + '_' : uid(); keepOther(st); return true; }   // no room for a copy: the version that is only here keeps its place, and the file gets one, the same every time
+  } catch (e) { st.pid = besideId(st); return true; }   // no room for a copy: the version that is only here keeps its place, and the file gets one, the same every time
 }
 /* file: where it comes from. Nothing for a pasted text, or a version that is in no file at all would be taken for one that is */
 function loadState(st, msg, file) {
-  const own = st.pid === state.pid, kept = leavePlan(), there = keepOther(st) && (kept || !own);
-  switchTo(st, there ? `${msg}. The version you had here is under File → My designs.` : msg);
-  if (file) { inFile(designJSON(), 'file'); if (inWindow) inWindow.opened(file, state.pid); }
+  leaveField(); planKept();   // the plan on the screen may need another number itself, because of what was drawn in another window
+  st.pid = numberOf(st);
+  const { pid } = st, own = pid === state.pid, how = tabOf(pid) ? meeting(tabOf(pid), st, file) : 'next'; let more = '';
+  if (how === 'beside') { st.pid = besideId(st); more = '. The version you had is still open in its own tab.'; }
+  if (how === 'next') { const kept = leavePlan(); if (keepOther(st) && (kept || !own)) more = '. The version you had here is under File → My designs.'; }
+  const there = how === 'same' || st.pid !== pid ? tabOf(st.pid) : null;   // it is open already
+  if (there) { if (!goTab(there)) throw new Error('not drawn'); saves = allMarks(saves, st.saves); noteSave(markIn(designJSON())); } else switchTo(st);
+  if (file) { tabOf(state.pid).file = file.name; inFile(designJSON(), 'file'); if (inWindow) inWindow.opened(file, state.pid); }
+  renderTabs(); toast(msg + more);
 }
 function openFromText(text) {
   let raw;
@@ -2957,19 +3093,16 @@ function openDesign(text, file) {
   try { if (all && typeof all === 'object') { openAll(all); return; } st = openFromText(text); } catch (e) { showOpen(e.message); return; }
   const go = () => { try { closeDialog(); if (baOpen()) baClose(); loadState(st, name ? `Opened ${name}` : 'Design opened', file); } catch (e) { showOpen(`This ${BROWSER} could not draw that design, so your plan is on the screen again.`); } };
   const miles = Math.round(st.items.reduce((s, i) => s + (T[i.type].kind === 'line' && !['pipe', 'wire', 'dim', 'callout', 'arrow'].includes(i.type) ? polyLen(i.pts) : 0), 0) / 5280);   // those are one plain stroke each
-  if (miles < 38 && st.items.length <= 5000) {
-    if (inWindow && inWindow.outside(file) && !inWindow.kept() && !leavePlan()) showOpen(`“${name}” is not open yet.`, go); else go();   // dropped on the window, or opened with a double-click in Windows, and not chosen in the Open window under its warning
-    return;
-  }
+  if (miles < 38 && st.items.length <= 5000) { go(); return; }
   showOpen(`This design has ${miles < 38 ? `${st.items.length.toLocaleString('en-US')} things in it` : `about ${miles.toLocaleString('en-US')} miles of walls, fences or other lines`}. Drawing them can take minutes, or stop the ${BROWSER}.`, () => { closeDialog(); toast('Drawing the design. This can take a while.'); setTimeout(go, 100); });
 }
 /* The file with all designs of the Windows program (designs.json), when its own window does not come: they go into My designs, and none takes the place of another version that is here. The plan on the screen
  * stays */
 function openAll(kept) {
-  const list = JSON.parse(kept[INDEX_KEY] || '{}') || {}, bare = (st) => plain({ ...st, pid: 0, meta: [st.meta.name, st.meta.section] }), stored = (id) => localStorage.getItem(PROJ_KEY(id));
+  const list = JSON.parse(kept[INDEX_KEY] || '{}') || {}, bare = (st) => plain({ ...st, pid: 0, meta: [st.meta.name, st.meta.section] });
   let n = 0, left = 0;
-  planKept(); if (baOpen()) baClose();
-  const here = new Set([bare(cleanState(blankState()))]);   // what is here, and the plan of a first start, in which nothing was done
+  planKept(); keepTabs(); if (baOpen()) baClose();
+  const here = new Set([blankState(), yardState()].map((st) => bare(cleanState(st))));   // what is here, and the plan of a first start, in which nothing was done
   for (const id in readIndex()) try { here.add(bare(cleanState(JSON.parse(stored(id))))); } catch (e) { /* it cannot be read */ }
   let last = ''; try { last = PROJ_KEY(cleanState(JSON.parse(kept[STORE_KEY])).pid); } catch (e) { /* there is no plan in it */ }
   for (const k of [...Object.keys(kept).filter((x) => x.startsWith(PROJ_KEY('')) && x !== last), STORE_KEY]) if (kept[k]) try {   // the plan that was on the screen only once: its copy in My designs can be older, in a full storage above all
@@ -2981,10 +3114,15 @@ function openAll(kept) {
   const many = (x) => `${x} design${x === 1 ? '' : 's'}`;
   showMine(); toast(n ? `${many(n)} added to My designs${left ? `, ${left} could not be` : ''}` : left ? `${many(left)} could not be added` : 'These designs are all here already');
 }
+/* where another design can be opened: is there one that would be lost, because it is kept nowhere? */
+function looseNote() {
+  planKept(); keepTabs();
+  const left = tabs.filter(adrift), names = left.map((t) => `“${esc(tabLabel(t))}”`).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return left.length ? `<p class="err">This ${BROWSER} could not keep ${names} as ${left.length > 1 ? 'they are' : 'it is'} now. ${left.length > 1 || left[0].pid !== state.pid ? 'Go to that tab and press' : 'Press'} Save to keep it in a design file.</p>` : '';
+}
 function showOpen(err, anyway) {
-  const kept = planKept(), asIn = kept && (readIndex()[state.pid] || {}).file === markIn(designJSON());   // then another file of this design takes its place (keepOther)
   openDialog(`<h3>Open a design file</h3>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}${anyway ? '<div class="btnrow" style="margin-bottom:12px"><button type="button" class="btn" id="bAnyway">Open it anyway</button></div>' : ''}
-    <p>Choose a <b>.json</b> design file you saved earlier.${asIn ? ' The plan on screen is just as in the file you opened it from.' : kept ? ` The plan on screen is kept in this ${BROWSER}: find it again under File → My designs.` : ''}</p>${kept ? '' : `<p class="err">A design file replaces the plan on screen, which this ${BROWSER} could not keep. Press Save first to keep it.</p>`}
+    <p>Choose a <b>.json</b> design file you saved earlier. It opens in a tab of its own, and what is open now stays open.</p>${looseNote()}
     <div class="btnrow" style="margin-bottom:12px"><button type="button" class="btn gold" id="bPick" autofocus>Choose file…</button></div>
     <p class="muted">Or paste the design file text here:</p><textarea id="jsonIn" aria-label="Paste design file text"></textarea>
     <div class="btnrow"><button type="button" class="btn" id="bPaste">Open pasted text</button><button type="button" class="btn" data-close>Cancel</button></div>`);
@@ -3005,7 +3143,7 @@ $('fileIn').addEventListener('change', async (e) => {
   try { openDesign(await f.text(), f); } catch (err) { showOpen(err.message); }
 });
 $('bClear').addEventListener('click', () => {
-  openDialog(`<h3>Start over?</h3><p>This removes everything you placed and clears the client checklist. Your name, section and date stay. You can undo it.</p>
+  openDialog(`<h3>Start over?</h3><p>This removes everything ${!isScott() && state.items.some((i) => i.type === 'building') ? 'on the plan, the house too,' : 'you placed'} and clears the client checklist. Your name${$('fSection').parentElement.hidden ? '' : ', section'} and date stay. You can undo it.</p>
     <div class="btnrow"><button type="button" class="btn" data-close autofocus>Keep my design</button><button type="button" class="btn danger" id="bClearYes">Clear the plan</button></div>`);
   $('bClearYes').addEventListener('click', () => {
     closeDialog();
@@ -3188,32 +3326,35 @@ function loadJsPDF() {
   }
   return jspdfP;
 }
-function pngFallback(dataUrl, note, what = 'sheet') {
+/* file: what fileOf() gave */
+function pngFallback(dataUrl, note, what, file) {
+  what = what || 'sheet';
   openDialog(`<h3>Save your ${what}</h3><p>${esc(note || NOT_SAVED)} Right-click the ${what} and choose <b>Save image as</b> (on a phone or tablet, press and hold it).</p>
     <img src="${dataUrl}" alt="Your ${what === 'sheet' ? 'design plan sheet' : what}"><div class="btnrow"><button type="button" class="btn" id="bJsonFb">Copy design file instead</button><button type="button" class="btn" data-close>Close</button></div>`);
-  $('bJsonFb').addEventListener('click', () => jsonFallback());
+  $('bJsonFb').addEventListener('click', () => jsonFallback(undefined, file.text, file.name));
 }
 async function doExport(fmt, btn) {
   flush();
   const old = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Working…'; }
+  const D = fileOf(), subject = isScott() ? 'AGPS 1024 design project' : 'Landscape design plan';
   try {
     if (fmt === 'json') { await saveDesign(); return; }
-    const c = await sheetCanvas();
+    const c = await sheetCanvas(), byHand = (note) => pngFallback(c.toDataURL('image/png'), note, '', D);
     if (fmt === 'png') {
-      const r = await saveBlob(slug() + '.png', await canvasBlob(c, 'image/png'));
-      if (r === 'saved') toast('PNG saved'); else if (r === 'declined') toast('Save canceled'); else pngFallback(c.toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : undefined);
+      const r = await saveBlob(D.name + '.png', await canvasBlob(c, 'image/png'), D.pid);
+      if (r === 'saved') toast('PNG saved'); else if (r === 'declined') toast('Save canceled'); else byHand(r === 'framed' ? framedNote() : undefined);
       return;
     }
     let jsPDF;
-    try { jsPDF = await loadJsPDF(); } catch (e) { pngFallback(c.toDataURL('image/png'), "The PDF maker couldn't load (are you offline?). You can turn in the PNG instead."); return; }
+    try { jsPDF = await loadJsPDF(); } catch (e) { byHand(`The PDF maker couldn't load (are you offline?). You can ${D.lab ? 'turn in' : 'save'} the PNG instead.`); return; }
     const pdf = new jsPDF({ unit: 'in', format: [11, 17], orientation: 'portrait', compress: true });
-    pdf.setProperties({ creator: 'Verdant Studio', title: projName() + ' — Design Plan', subject: isScott() ? 'AGPS 1024 design project' : 'Landscape design plan', author: state.meta.name || '' });
+    pdf.setProperties({ creator: 'Verdant Studio', title: D.title + ' — Design Plan', subject, author: D.by });
     pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 11, 17, undefined, 'FAST');
-    const r = await saveBlob(slug() + '.pdf', pdf.output('blob'));
-    if (r === 'saved') toast('PDF saved'); else if (r === 'declined') toast('Save canceled'); else pngFallback(c.toDataURL('image/png'), r === 'framed' ? FRAMED_NOTE : NOT_SAVED);
+    const r = await saveBlob(D.name + '.pdf', pdf.output('blob'), D.pid);
+    if (r === 'saved') toast('PDF saved'); else if (r === 'declined') toast('Save canceled'); else byHand(r === 'framed' ? framedNote() : NOT_SAVED);
   } catch (e) {
-    openDialog(`<h3>Export didn't work</h3><p class="err">${esc(e.message || 'Something went wrong.')}</p><p>Try again, or save the design file and ask your instructor.</p><div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
+    openDialog(`<h3>Export didn't work</h3><p class="err">${esc(e.message || 'Something went wrong.')}</p><p>${D.lab ? 'Try again, or save the design file and ask your instructor.' : 'Try again. If it happens again, save the design file and export it on another computer.'}</p><div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
   } finally {
     if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
   }
@@ -3227,19 +3368,19 @@ const TITLE_FIELDS = [
 function exportDialog(err) {
   flush();
   const ti = titleInfo(), own = !isScott();
-  const fields = TITLE_FIELDS.filter(([k]) => (own ? k !== 'section' : true));
+  const fields = TITLE_FIELDS.filter(([k]) => (own ? k !== 'section' : true)).map((f) => (f[0] === 'company' && !labOn ? ['company', 'Company', ...f.slice(2)] : f));
   const missing = own ? fields.filter(([k, , , req]) => req && !String(ti[k]).trim()).map(([k]) => k) : [];
   const open = wantList().filter((w) => !w.d).length;
-  openDialog(`<h3>${own && state.site.pro ? 'Export the plan' : 'Export to turn in'}</h3>
+  openDialog(`<h3>${turnIn() ? 'Export to turn in' : 'Export the plan'}</h3>
     ${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}
     <div class="exgrid"><div>
       <div class="fieldlabel" style="margin-bottom:6px">Title block${own ? ' <span class="muted" style="text-transform:none;letter-spacing:0">(fields with * are needed)</span>' : ''}</div>
       ${own ? '<div class="exf">' : ''}${fields.map(([k, l, ph, req]) => fld(`${l}${own && req ? ' *' : ''}`, `<input data-title="${k}" value="${esc(ti[k])}" placeholder="${esc(ph)}" maxlength="80"${missing.includes(k) && err ? ' aria-invalid="true"' : ''}>`)).join('')}${own ? '</div>' : ''}
-      ${own ? '' : '<div class="btnrow" style="margin-bottom:10px"><button type="button" class="btn" id="titleReset">Reset to the Scott lab title</button></div>'}
+      ${own ? '' : `<div class="btnrow" style="margin-bottom:10px"><button type="button" class="btn" id="titleReset">Reset to the Scott ${labOn ? 'lab' : 'Residence'} title</button></div>`}
       <div class="fieldlabel" style="margin:4px 0 6px">North arrow</div>
       ${fld('Arrow style', `<select id="exArrow">${Object.entries(ARROW_STYLES).map(([k, l]) => `<option value="${k}" ${arrowStyle() === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
       ${own ? `<div class="northrow"><span class="muted">North points</span><input id="exNorth" type="number" min="0" max="359" step="1" value="${northDeg()}" aria-label="North angle in degrees"><span class="muted">° clockwise from the top of the page</span>${northControl('ex', northDeg())}</div>`
-    : `<div class="northrow"><svg id="exNPrev" viewBox="-44 -46 88 88" aria-hidden="true" style="width:56px;height:56px;background:#fff;border-radius:3px">${northSymbol(0, 0, 30, 270, arrowStyle())}</svg><p class="muted" style="margin:0">North points left on the Scott lab plan: the busy street is on the west side, as in the client brief. For your own yard, use New → My own yard and set any direction.</p></div>`}
+    : `<div class="northrow"><svg id="exNPrev" viewBox="-44 -46 88 88" aria-hidden="true" style="width:56px;height:56px;background:#fff;border-radius:3px">${northSymbol(0, 0, 30, 270, arrowStyle())}</svg><p class="muted" style="margin:0">North points left on the Scott ${labOn ? 'lab ' : ''}plan: the busy street is on the west side, as in the client brief. For your own yard, use New → My own yard and set any direction.</p></div>`}
     </div><div>
       <div class="preview"><img id="exPreview" src="" alt="Preview of your 11 by 17 design plan sheet"></div>
       ${own ? `<div class="field"><label>Scale</label><select id="exScale"><option value="">Auto: 1 in = ${sheetFrame().auto} ft (fits the sheet)</option>${SCALES.map((v) => `<option value="${v}" ${state.site.scale === v ? 'selected' : ''}>1 in = ${v} ft</option>`).join('')}</select></div>` : ''}
@@ -3301,19 +3442,6 @@ for (const ev of ['change', 'click']) $('cost').addEventListener(ev, costEvent);
 
 
 /* ------------------------------------------------------------------ projects: new design, my designs, own-yard settings */
-function switchTo(st, msg) {
-  leavePlan();
-  const was = [state, [hist, hIdx], saves], show = (s, past, marks) => {
-    state = s; saves = marks; sel = []; draft = null; measure = null; checkRun = false; baseKey = '';
-    registerCustom(state.customPlants); renderLib();
-    $('issues').innerHTML = ''; $('checkBadge').textContent = '';
-    [hist, hIdx] = past || [[{ s: snapshot(), label: 'Open' }], 0];
-    drawing(); syncMeta(); setTool('select'); renderAll(); allDrawn(); fit(); autosave(snapshot(), true);
-  };
-  const marks = st.saves || ''; delete st.saves;
-  try { show(st, null, marks); } catch (e) { show(...was); throw e; }   // more than this browser can draw: the plan that was there comes back
-  if (msg) toast(msg);
-}
 /* the lot of an open design that was made from a shape: its size and street side are changed with that shape */
 const shapedLot = (st) => !!(st && st.lotk && st.lotk.k !== 'rect' && st.lotk.k !== 'own' && lotFits(st));
 function siteFields(st) {
@@ -3342,8 +3470,8 @@ const BRIEFS = {
 };
 function showNew(err) {
   openDialog(`<h3>New design</h3>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}
-    ${planKept() ? `<p class="muted">Your current design is kept in this ${BROWSER}. Find it again under File → My designs.</p>` : `<p class="err">A new design replaces the plan on screen, which this ${BROWSER} could not keep. Press Save first to keep it.</p>`}
-    <div class="fmt newpick"><button type="button" class="btn" data-new="scott">Scott Residence lab<small>The AGPS 1024 project on the real base plan</small></button>
+    <p class="muted">It gets a tab of its own above the plan, and what is open now stays open.</p>${looseNote()}
+    <div class="fmt newpick${labOn ? '' : ' two'}">${labOn ? '<button type="button" class="btn" data-new="scott">Scott Residence lab<small>The AGPS 1024 project on the real base plan</small></button>' : ''}
       <button type="button" class="btn" data-new="pro">Professional project<small>For a client: any lot shape, any house shape</small></button>
       <button type="button" class="btn" data-new="custom">My own yard or garden<small>A home lot, a teaching or production garden</small></button></div>
     <div id="newForm" hidden>${fld('What are you designing?', `<select id="nfKind">${Object.entries(BRIEFS).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('')}</select>`)}<p class="muted" id="nfKindNote" style="margin:-4px 0 8px">${BRIEFS.home.note}</p>${siteFields()}
@@ -3356,7 +3484,7 @@ function showNew(err) {
       ${fld('Photo or plat to trace (optional)', '<input id="nfImg" type="file" accept="image/png,image/jpeg,image/webp" style="height:auto;padding:5px">')}
       <p class="muted">A screenshot of your yard from Google Maps or a copy of your property survey works well. You set its scale after it loads.</p>
       <div class="btnrow"><button type="button" class="btn gold" id="nfCreate">Create design</button><button type="button" class="btn" data-close>Cancel</button></div></div>`);
-  $('dlgBody').querySelector('[data-new="scott"]').addEventListener('click', () => {
+  if (labOn) $('dlgBody').querySelector('[data-new="scott"]').addEventListener('click', () => {
     const st = blankState(); st.meta = Object.assign({}, state.meta); st.customPlants = clone(state.customPlants || []);
     closeDialog(); switchTo(st, 'New Scott Residence design');
   });
@@ -3409,23 +3537,57 @@ function showSiteSettings() {
   });
 }
 function showMine() {
-  const kept = planKept(), idx = readIndex(), rows = Object.entries(idx).sort((a, b) => b[1].t - a[1].t);
+  mendIndex();   // two windows that write the list at the same moment can lose a line
+  const note = looseNote(), rows = Object.entries(readIndex()).sort((a, b) => b[1].t - a[1].t).filter(([id, r]) => labOn || r.kind !== 'scott' || r.n || tabOf(id) || outOfFile(id) || !emptyText(stored(id))), all = rows.map(([, r]) => r);   // a Scott plan in which nothing was done is no design where the lab is turned off
   const when = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  openDialog(`<h3>My designs</h3><p class="muted">Designs are kept in this ${BROWSER} on this computer. Use Save to keep a file you can move to another computer.${inWindow ? ' Designs you made in a web browser are still in that browser: save them to files there and open the files here.' : ''}</p>${kept ? '' : `<p class="err">The plan on screen is not among them as it is now, because this ${BROWSER} could not keep it. Press Save before you open another one.</p>`}
-    <table>${rows.map(([id, r]) => `<tr><td><b>${esc(r.name)}</b>${id === state.pid ? ' <span class="muted">(open now)</span>' : ''}<br><span class="muted">${r.kind === 'scott' ? 'Scott Residence lab' : r.kind === 'pro' ? 'Client project' : 'Own yard'} · ${r.n} item${r.n === 1 ? '' : 's'} · ${when(r.t)}</span></td>
-      <td style="text-align:right;white-space:nowrap">${id === state.pid ? '' : `<button type="button" class="btn" data-open="${esc(id)}">Open</button> <button type="button" class="btn danger" data-del="${esc(id)}">Delete</button>`}</td></tr>`).join('')}</table>
+  const line = ([id, r]) => {
+    const here = id === state.pid, open = !here && tabOf(id), own = owner(r, all), what = [kindName(r.kind), r.client === own ? '' : r.client, `${r.n} item${r.n === 1 ? '' : 's'}`, when(r.t)].filter(Boolean).map(esc).join(' · ');
+    return `<tr><td><b>${esc(own ? `${own} · ${r.name}` : r.name)}</b>${here || open ? ` <span class="muted">(open ${here ? 'now' : 'in a tab'})</span>` : ''}<br><span class="muted">${what}</span></td>
+      <td style="text-align:right;white-space:nowrap">${here ? '' : `<button type="button" class="btn" data-open="${esc(id)}">${open ? 'Go to it' : 'Open'}</button>`}${here || open ? '' : ` <button type="button" class="btn danger" data-del="${esc(id)}">Delete</button>`}</td></tr>`;
+  };
+  openDialog(`<h3>My designs</h3><p class="muted">Designs are kept in this ${BROWSER} on this computer. Use Save to keep a file you can move to another computer.${inWindow ? ' Designs you made in a web browser are still in that browser: save them to files there and open the files here.' : ''}</p>${note}
+    <table>${rows.map(line).join('')}</table>
     <div class="btnrow"><button type="button" class="btn gold" id="mineNew">New design…</button><button type="button" class="btn" data-close autofocus>Close</button></div>`);
   $('mineNew').addEventListener('click', () => showNew());
   $('dlgBody').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => {
-    let st;
-    try { st = cleanState(JSON.parse(localStorage.getItem(PROJ_KEY(b.dataset.open)))); st.pid = b.dataset.open; } catch (e) { toast("That design couldn't be read."); return; }
-    closeDialog(); switchTo(st, `Opened ${projNameOf(st)}`);
+    const id = b.dataset.open, t = tabOf(id); let st;
+    if (t) { closeDialog(); goTab(t); return; }
+    try { st = cleanState(JSON.parse(newest(id))); st.pid = id; } catch (e) { toast("That design couldn't be read."); return; }
+    closeDialog();
+    try { switchTo(st, `Opened ${projNameOf(st)}`); } catch (e) { toast(`This ${BROWSER} could not draw that design, so your plan is on the screen again.`); }
   }));
   $('dlgBody').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Really delete?'; return; }
-    try { localStorage.removeItem(PROJ_KEY(b.dataset.del)); const i2 = readIndex(); delete i2[b.dataset.del]; localStorage.setItem(INDEX_KEY, JSON.stringify(i2)); const next = pidIn(localStorage.getItem(STORE_KEY)) === b.dataset.del; if (next) localStorage.removeItem(STORE_KEY); if (older() === '2') older('0'); if (next || !planOk) writeAgain(); } catch (e) { /* ignore */ }   // a start must not open the deleted one: there was no room for the plan on the screen, or another window has put it there
-    showMine();
+    try { localStorage.removeItem(PROJ_KEY(b.dataset.del)); const i2 = readIndex(); delete i2[b.dataset.del]; localStorage.setItem(INDEX_KEY, JSON.stringify(i2)); const next = nextIs() === b.dataset.del; if (next) localStorage.removeItem(STORE_KEY); if (older() === '2') older('0'); keepTabs(); if (next || !planOk) writeAgain(); } catch (e) { /* ignore */ }   // a start must not open the deleted one: there was no room for the plan on the screen, or another window has put it there
+    tabsDone(); showMine();   // there may be room now for a design that waits behind its tab
   }));
+}
+/* ------------------------------------------------------------------ settings of the program. Those of a design are under “Lot and project settings” */
+function showSettings() {
+  openDialog(`<h3>Settings</h3>
+    <div class="setting"><label class="check"><input type="checkbox" id="setScott" aria-describedby="setScottP"${labOn ? ' checked' : ''} autofocus><b>Scott Residence lab</b></label>
+      <div class="muted" id="setScottP"><p>The class project of AGPS 1024 at Arkansas Tech University. Leave it on if you take the class.</p>
+      <p>Turn it off if you design for clients or for yourself. The program then starts with an empty project of your own, and the class is left out of New, Export and Help. Your designs stay where they are, and you can turn the lab on again at any time.</p></div></div>
+    <p class="muted">This is kept in this ${BROWSER} on this computer.</p>
+    <div class="btnrow"><button type="button" class="btn" data-close>Close</button></div>`);
+  $('setScott').addEventListener('change', (e) => setLab(e.target.checked));
+  if (tour) tour.settings = true;
+}
+function setLab(on) {
+  let kept = true;
+  labOn = on;
+  try { if (on) localStorage.removeItem(LAB_KEY); else localStorage.setItem(LAB_KEY, 'off'); } catch (e) { kept = false; }
+  /* a plan in which nothing was done yet belongs to the way the program was before: the empty project comes in place of the Scott plan, or the other way round. Whatever has some work in it stays */
+  const other = (st) => !st.site !== on;
+  for (const t of tabs.filter((x) => x.pid !== state.pid)) {
+    const h = t.held, text = h ? h.text : stored(t.pid);
+    if (!outOfFile(t.pid) && (h ? other(h.state) && nothingYet(h.state, h.hist) && !h.begun : !on && t.kind === 'scott' && emptyText(text))) { tabs = tabs.filter((x) => x !== t); forget(t.pid, text); }
+  }
+  const fresh = other(state) && !begun() && spare(state.pid, state, hist);
+  if (fresh) switchTo(startState()); else tabsDone();
+  syncHead(); renderLibInfo(); renderProps();
+  toast(!kept ? `This ${BROWSER} could not keep the setting. It holds until you close ${inWindow ? 'the program' : 'this page'}.` : on ? 'The Scott lab is on again.' : `The Scott lab is off.${fresh ? ' This is an empty project to start with.' : isScott() ? ' The Scott plan you have open stays.' : ''}`);
+  if (tour) tourFill();
 }
 const projNameOf = (st) => (st.site ? st.site.name : 'Scott Residence');
 
@@ -3439,7 +3601,7 @@ function pickImage() {
 }
 function loadImageFile(file) {
   if (!/^image\//.test(file.type)) { toast('Choose a PNG or JPG image'); return; }
-  const url = URL.createObjectURL(file), img = new Image();
+  const url = URL.createObjectURL(file), img = new Image(), tab = tabOf(state.pid);   // the design it is for: another one can be on the screen when the picture has been read
   img.onload = () => {
     const c = document.createElement('canvas'), g = c.getContext('2d');
     let src = '';
@@ -3452,6 +3614,7 @@ function loadImageFile(file) {
       if (src.length < 1.2e6) break;
     }
     URL.revokeObjectURL(url);
+    if (!goTab(tab)) { toast(`The picture was not added to “${tab.name}”. Open that design and import it again.`); return; }
     const L = lot();
     state.site.img = { src, x: 0, y: 0, w: L.w, h: r1(L.w * c.height / c.width), op: 0.6 };
     view.img = true; $('tImg').checked = true;
@@ -3933,7 +4096,7 @@ function syncLotSize() {
   state.site.w = r1(L.x2); state.site.h = r1(L.y2);
 }
 function editLot() {
-  if (isScott()) { toast('The Scott lab lot is fixed. Use New → My own yard or garden to shape your own.'); return; }
+  if (isScott()) { toast('The lot of the Scott plan is fixed. Use New → My own yard or garden to shape your own.'); return; }
   closeDialog(); select(null);
   if (!view.site) { view.site = true; $('tSite').checked = true; baseKey = ''; renderPlan(); saveView(); }
   setTool('lotedit'); fit();
@@ -3954,18 +4117,33 @@ function markLibButtons() { document.querySelectorAll('[data-openlib]').forEach(
   for (const [id, key] of Object.entries(TOGGLES)) $(id).checked = view[key];
   $('optSnap').checked = view.snap;
   $('styleSeg').querySelectorAll('[data-style]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.style === view.style));
-  let restored = false, unreadable = false, stopped = '';
+  let restored = false, unreadable = false, stopped = '', stuck = '', beside = '', skip = '', late = older(), found = false;
+  mendIndex(); startStrip();
+  const list = readTabs();
   try {
-    let s = localStorage.getItem(STORE_KEY); const last = drawTries(); if (older() === '3') s = localStorage.getItem(PROJ_KEY(pidIn(s))) || s;
+    const last = drawTries(); let s = localStorage.getItem(STORE_KEY);
+    const next = s, pid = pidIn(s), at = list.at && list.at !== pid ? stored(list.at) : null;   // the design that was on the screen last, when it is not the plan of this start
+    const tired = (p) => last.k > 1 && last.pid === p && (last.k > 2 || Date.now() - last.t > 20000);   // the last starts ended before it was on the screen
+    const away = (was) => { if (setAside(was)) stopped = projNameOf(was); else stuck = projNameOf(was); };
+    const only = !!pid && late === '2' && stored(pid) === null && !emptyText(s);   // the plan of this start is nowhere else: then it is the one that comes to the screen, or nobody would find it again
+    /* who had what on the screen last is not known when there were two windows: the message names both */
+    if (at !== null && (late === '2' || late === '3')) { if (!only) s = at; else if (tired(pid)) { away(JSON.parse(s)); s = at; } else beside = (readIndex()[list.at] || {}).name || ''; late = ''; found = true; }   // there was no room for it there, but it is under My designs. The design that has that place stays (keepPlan)
+    else if (s === null) s = at || [...list.ids.keys()].map(stored).find(Boolean) || null;
+    else if (late > '2') s = stored(pid) || s;
     if (s) {
       try {
         const was = JSON.parse(s);
-        if (last.k > 1 && last.pid === was.pid && (last.k > 2 || Date.now() - last.t > 20000) && setAside(was)) { state = blankState(); stopped = projNameOf(was); }
-        else { state = cleanState(was); saves = state.saves || ''; delete state.saves; restored = state.items.length > 0 || !!state.site; }
+        if (tired(was.pid)) { state = startState(); skip = was.pid; away(was); }
+        else {
+          state = cleanState(was); saves = state.saves || ''; delete state.saves; restored = state.items.length > 0 || (!!state.site && !untouched(state));
+          if (isScott() !== labOn && untouched(state) && !outOfFile(state.pid)) { const old = state.pid; state = startState(); saves = ''; forget(old, stored(old)); }   // the lab was turned on or off in another window
+        }
       }
-      catch (e) { state = blankState(); unreadable = true; try { localStorage.removeItem(STORE_KEY); localStorage.setItem('scottDesign.recovery', s); } catch (e2) { /* no room: nothing more to do */ } }
-    }
-  } catch (e) { state = blankState(); }
+      catch (e) { state = startState(); unreadable = true; try { if (s === next) localStorage.removeItem(STORE_KEY); localStorage.setItem('scottDesign.recovery', s); } catch (e2) { /* no room: nothing more to do */ } }
+    } else state = startState();
+    if ((s === next && !stuck) || state.pid === pid) planText = next;
+  } catch (e) { state = startState(); }
+  const gone = startTabs(list, skip); if (stuck && !gone.includes(stuck)) gone.push(stuck);
   if (!state.meta.date) { const d = new Date(); state.meta.date = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`; }
   renderMenubar(); renderRail(); renderLibControls(); renderLib();
   if (libTab !== 'plants') setLibTab(libTab);
@@ -3973,13 +4151,19 @@ function markLibButtons() { document.querySelectorAll('[data-openlib]').forEach(
   setTool('select');
   registerCustom(state.customPlants); renderLib();
   hist = [{ s: snapshot(), label: 'Open' }]; hIdx = 0;
-  drawing(); renderAll(); allDrawn();
+  if (!stuck) drawing(); renderAll(); if (!stuck) allDrawn();   // the note of a design that stopped the starts stays
   requestAnimationFrame(fit);
-  if (older() === '1') toast('This is not what you had on the screen last: there was no room to keep it here. If you saved it as a design file, press Open and go on with that file.');
-  else if (older() === '2') toast('This is not what you had on the screen last. That design is under File → My designs.');
-  else if (restored) toast(`Your last design was restored: ${projName()}`);
-  if (stopped) toast(`The last starts ended before “${stopped}” was on the screen, so this one begins with a new plan. That design is still under File → My designs.`);
-  if (unreadable) toast(`The design saved in this ${BROWSER} could not be read, so a new plan was opened. Use Open if you saved a design file.`);
-  autosave(snapshot(), true); starting = false;
+  const say = [
+    (late === '1' || late === '4') && !gone.includes(list.ids.get(list.at)) && 'This is not what you had on the screen last: there was no room to keep it here. If you saved it as a design file, press Open and go on with that file.',
+    late === '2' && 'This is not what you had on the screen last. That design is under File → My designs.',
+    beside && `“${projName()}” is kept nowhere else, so this start begins with it. “${beside}” is open in its tab, too.`,
+    found && list.ids.get(state.pid) && notLast(projName()),
+    stopped && `The last starts ended before “${stopped}” was on the screen, so this one begins ${skip ? 'with a new plan' : 'without it'}. That design is under File → My designs.`,
+    unreadable && `The design saved in this ${BROWSER} could not be read, so a new plan was opened. Use Open if you saved a design file.`,
+    gone.length && `There was no room to keep ${gone.map((x) => `“${x}”`).join(' and ')} here. If you saved ${gone.length > 1 ? 'them as design files, press Open and go on with those files' : 'it as a design file, press Open and go on with that file'}.`,
+  ].filter(Boolean);
+  if (say.length || restored) toast(say.join(' ') || `Your last design was restored: ${projName()}`);
+  projText = stored(state.pid); autosave(snapshot(), true); starting = false; saveTabs();
+  if (found && planOk) older('0');   // it has its place again
   if (!tourSeen()) startTour();   // the first start in this browser
 })();

@@ -4,7 +4,7 @@
 Bundles the scripts in src/ into one script scope: plants.js (plant library), render.js (symbols and rendering),
 flora.js (plant drawings), house.js (buildings and roofs), objects.js (furniture, garden and other outdoor objects),
 pro.js (professional tools), project.js (lot shapes and the project setup), starters.js (ready-made layouts), compare.js (the before and
-after window), tour.js (the tutorial) and app.js (the app).
+after window), tour.js (the tutorial), tabs.js (several designs open at the same time) and app.js (the app).
 Injects that plus data/core.json (base plan geometry) into src/template.html at the __APP__ and __CORE__ placeholders.
 
     python3 scripts/build.py
@@ -17,7 +17,7 @@ def text(p):
     return p.read_text(encoding="utf-8")   # said outright: Python on Windows would read the files in another encoding
 tpl = text(SRC / "template.html")
 core = json.loads(text(ROOT / "data" / "core.json"))
-parts = [text(SRC / f) for f in ("plants.js", "render.js", "flora.js", "house.js", "objects.js", "pro.js", "project.js", "starters.js", "compare.js", "tour.js", "app.js")]
+parts = [text(SRC / f) for f in ("plants.js", "render.js", "flora.js", "house.js", "objects.js", "pro.js", "project.js", "starters.js", "compare.js", "tour.js", "tabs.js", "app.js")]
 app = "(function () {\n'use strict';\n" + "\n".join(parts) + "\n})();"
 
 VENDOR = SRC / "vendor"

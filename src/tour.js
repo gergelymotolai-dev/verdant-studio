@@ -4,7 +4,7 @@
  * the step does not need, never on the plan. It opens by itself the first time the app runs in a browser (TOUR_KEY)
  * and from Help → Tutorial after that. Everything here is called from app.js, so its functions can be used freely. */
 const TOUR_KEY = 'scottDesign.tour';
-const TOUR_N = 8;   // numbered steps, between the welcome and the last card
+const TOUR_N = 10;   // numbered steps, between the welcome and the last card
 let tour = null;
 const tourSeen = () => { try { return !!localStorage.getItem(TOUR_KEY); } catch (e) { return false; } };
 const tourSmall = () => innerWidth <= 1000;   // the stacked layout: the card becomes a sheet at the bottom
@@ -27,9 +27,10 @@ const TOUR = [
   {
     /* a design opened or started while the welcome is up (tour.own): the card steps aside, to the panels, and leaves the plan free */
     get t() { return tour && tour.own ? 'Your design is open' : 'Welcome to Verdant Studio'; },
-    p: () => tour.own ? '<p>Eight short steps show you the main parts, here on your own plan.</p><p>There is no hurry: the tutorial is always in the <b>Help</b> menu.</p>' : '<p>Eight short steps show you the main parts. The app keeps working while the tutorial is open, so try things on the plan as you go.</p>' +
-      (isScott() && !state.items.length ? '<p>This plan is the <b>Scott Residence</b> lab. <b>New</b>, at the top, starts a professional project for a client, or your own yard or garden.</p>'
-        : `<p>You have <b>${esc(projName())}</b> open. <b>New</b>, at the top, starts another design: the Scott lab, a professional project or your own yard.</p>`),
+    p: () => tour.own ? '<p>Ten short steps show you the main parts, here on your own plan.</p><p>There is no hurry: the tutorial is always in the <b>Help</b> menu.</p>' : '<p>Ten short steps show you the main parts. The app keeps working while the tutorial is open, so try things on the plan as you go.</p>' +
+      (labOn && isScott() && !state.items.length ? '<p>This plan is the <b>Scott Residence</b> lab. <b>New</b>, at the top, starts a professional project for a client, or your own yard or garden.</p>'
+        : untouched(state) && !isScott() ? '<p>This is an empty project to start with. <b>New</b>, at the top, sets up one with its lot and house: for a client, or your own yard or garden.</p>'
+        : `<p>You have <b>${esc(projName())}</b> open. <b>New</b>, at the top, starts another design: ${labOn ? 'the Scott lab, a professional project or your own yard' : 'a project for a client, or your own yard or garden'}.</p>`),
     ring: () => (tour.own ? [] : [$('bNew')]),
     get plan() { return !!(tour && tour.own); }, get side() { return tour && tour.own ? 'dock' : undefined; },
   },
@@ -89,13 +90,31 @@ const TOUR = [
     ring: () => [$('bSave'), $('bExport')], side: 'dock',
   },
   {
+    t: 'Work on several projects',
+    p: (tap) => `<p>Every design you start or open gets a <b>tab</b> of its own above the plan. ${tap ? 'Tap' : 'Click'} a tab to go on with that project. Each one keeps its own undo steps and its own view.</p><p><b>+</b> starts another design. With more than one open, <b>×</b> closes a tab, and the design stays under <b>File → My designs</b>.</p>`,
+    ring: () => [$('docbar')], plan: true, side: 'dock',
+  },
+  {
+    /* it must not ask a student to turn the lab off, so the try is only to open the window */
+    t: 'Set it up for your work',
+    p: () => (labOn ? '<p>The <b>Scott Residence</b> lab is the class project of AGPS 1024. If you take the class, leave it on.</p><p>If you design for clients or for yourself, open <b>File → Settings</b> and take the check mark away. The program then starts with an empty project of your own. You can turn the lab on again at any time.</p>'
+      : '<p>The <b>Scott Residence</b> lab, a class project, is turned off here, so the program starts with an empty project of your own.</p><p>You can turn it on again at any time under <b>File → Settings</b>.</p>'),
+    ring: () => [document.querySelector('[data-menu="0"]')], side: 'dock',
+    tri: [() => 'Open File → Settings', () => !!tour.settings],
+  },
+  {
     t: 'You are ready to design',
     p: () => '<p>The tutorial is under <b>Help</b> whenever you want it again, next to the keyboard shortcuts and the guide to the professional tools: dimensions, irrigation, lighting and costs.</p>' +
-      (tourTried() ? '<p>Keep what you tried on the plan, or clear it and start fresh.</p>' : ''),
+      (tourTried() ? `<p>Keep what you tried ${state.pid === tour.pid ? 'on the plan' : `in <b>${esc(tabLabel(tabOf(tour.pid)))}</b>`}, or clear it and start fresh.</p>` : ''),
     ring: () => [document.querySelector('[data-menu="4"]')],
   },
 ];
-const tourTried = () => state.pid === tour.pid && JSON.stringify(state.items) !== tour.base;
+/* The tries belong to the design in which the tutorial began (tour.pid), also when the last card comes with another one on the screen. When that one is closed, or its tab was given to another design because
+ * nothing had been done in it, the tutorial goes on with the one that is there (tourTick) */
+function tourTried() {
+  const t = tabOf(tour.pid), items = t && (t.pid === state.pid ? state.items : t.held && t.held.state.items);
+  return !!items && JSON.stringify(items) !== tour.base;
+}
 
 function startTour() {
   if (tour) endTour();
@@ -107,7 +126,7 @@ function startTour() {
     <section class="tourcard" role="dialog" aria-modal="false" aria-labelledby="tourT"><div class="tourtop"><span id="tourAt"></span><span class="tourbar" aria-hidden="true">${'<i></i>'.repeat(TOUR_N)}</span></div>
       <div class="tourtext" aria-live="polite"></div><div class="tournav"><button type="button" class="skip" data-tour="skip">Skip tutorial</button><button type="button" data-tour="back">Back</button><button type="button" class="go" data-tour="next">Next</button></div></section>`;
   document.body.appendChild(box);
-  tour = { i: 0, did: {}, pid: state.pid, base: JSON.stringify(state.items), lib: view.lib, tab: libTab, panes: [...document.querySelectorAll('[data-pane]')].map((b) => b.dataset.pane).filter(tabOpen), box, card: box.querySelector('.tourcard') };
+  tour = { i: 0, did: {}, on: state.pid, pid: state.pid, base: JSON.stringify(state.items), lib: view.lib, tab: libTab, panes: [...document.querySelectorAll('[data-pane]')].map((b) => b.dataset.pane).filter(tabOpen), box, card: box.querySelector('.tourcard') };
   document.body.classList.add('touring');
   tour.card.addEventListener('click', (e) => {
     const b = e.target.closest('[data-tour]');
@@ -135,8 +154,13 @@ function endTour() {
 }
 /* everything placed or changed since the tutorial began goes; the wish list, the names and the settings stay */
 function tourClear() {
+  if (!goTab(tabOf(tour.pid))) return;
   setTool('select'); sel = [];
   state.items = JSON.parse(tour.base);
+  if (!labOn && isScott() && untouched(state)) {   // the lab was turned off on the way, and there was nothing in the Scott plan but these tries
+    hist = [{ s: snapshot(), label: 'Open' }]; hIdx = 0;
+    switchTo(startState(), 'What you tried is gone. This is an empty project to start with.'); return;
+  }
   renderAll(); renderOptCtx(); commit('Clear what I tried in the tutorial');
   toast('The plan is back to how it was. Undo brings your tries back.');
 }
@@ -162,10 +186,14 @@ function tourGo(i) {
   if (tool !== 'select') setTool('select');
   if (tourSmall() && !s.lib && view.lib) toggleLib(false);
   if (s.on) s.on();
-  tour.at = { items: clone(state.items), bg: bgKey(), plants: state.items.filter(isPlantItem).length, other: state.items.filter(isOtherItem).length };
-  tour.near = false;
+  tourFrom();
   tourFill();
   tourTick();
+}
+/* what the design on the screen is like before the try of this step */
+function tourFrom() {
+  tour.at = { items: clone(state.items), bg: bgKey(), plants: state.items.filter(isPlantItem).length, other: state.items.filter(isOtherItem).length };
+  tour.near = false; tour.on = state.pid;
 }
 /* the card's words and buttons for the current step */
 function tourFill() {
@@ -195,7 +223,13 @@ function seenBox(el) {
 function tourTick() {
   if (!tour) return;
   const { i, card, box } = tour, s = TOUR[i], small = tourSmall();
-  if (i === 0 && state.pid !== tour.pid) { Object.assign(tour, { own: true, pid: state.pid, base: JSON.stringify(state.items), seen: '' }); tourFill(); }
+  const other = state.pid !== tour.on, shut = !tabOf(tour.pid);   // another design has come to the screen; the one with the tries was closed, perhaps behind this one
+  if (other || shut) {
+    if (other && i === 0) Object.assign(tour, { own: true, seen: '' });
+    if ((other && i === 0) || shut) Object.assign(tour, { pid: state.pid, base: JSON.stringify(state.items) });
+    if (other) tourFrom();
+    tourFill();
+  }
   if (s.tri && !tour.did[i] && s.tri[1]()) { tour.did[i] = true; tourFill(); }
   else if (card.querySelector('[data-tour="tree"]') && state.items.some(canMove)) { tour.at.items = clone(state.items); tourFill(); }
   const parts = s.ring().filter(Boolean).map((a) => (Array.isArray(a) ? a : [a]));

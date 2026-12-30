@@ -1019,12 +1019,15 @@ function madeShow(v) {
   im.src = href;
 }
 function madeForget(key) { const v = madeCache.get(key); if (!v) return; madeCache.delete(key); madeQueue.delete(key); const el = document.getElementById('md-' + v.id); if (el) el.remove(); }
-const madeUsed = (v) => !!document.querySelector(`use[href="#md-${v.id}"]`);
+/* the page, and the finished drawings that wait behind the tabs (tabs.js), which are not in it */
+let madeParked = () => [];
+const madeUses = (what) => [document, ...madeParked()].flatMap((box) => [...box.querySelectorAll(what)]);
+const madeUsed = (v) => madeUses(`use[href="#md-${v.id}"]`).length > 0;
 function madeTidy() {
   let k = madeCache.size, size = 0;
   for (const v of madeCache.values()) size += v.href.length;
   if (k <= MADE_KEEP && size <= MADE_BYTES) return;
-  const t = performance.now(), used = new Set([...document.querySelectorAll('use[href^="#md-"]')].map((u) => +u.getAttribute('href').slice(4)));
+  const t = performance.now(), used = new Set(madeUses('use[href^="#md-"]').map((u) => +u.getAttribute('href').slice(4)));
   for (const [key, v] of madeCache) {
     if (k <= MADE_KEEP * 0.8 && size <= MADE_BYTES * 0.8) break;
     if (t - v.at < 4000 || used.has(v.id)) continue;                      // just made (its markup may not be on the page yet), or in the plan
